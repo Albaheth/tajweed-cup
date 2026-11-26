@@ -49,7 +49,7 @@ function MatchVideo({ value, onChange }) {
           ))}
         </div>
       </div>
-      <label className="label">رابط اجتماع جوجل ميت (احتياطي)
+      <label className="label">رابط خاص بهذه المباراة (اتركه فارغاً لاستخدام الرابط الاحتياطي العام)
         <input className="field" dir="ltr" placeholder="https://meet.google.com/abc-defg-hij" value={value.url} onChange={(e) => onChange({ ...value, url: e.target.value })} data-testid="match-meet-url" />
       </label>
       <div className="text-xs text-[#5B6660]">رابط واحد يدخله الجميع: المدرستان والمحكّم. يظهر فقط لمن في غرفة المباراة، ولا يظهر في الصفحات العامة.</div>

@@ -73,12 +73,30 @@ function JudgeLobby({ st, send }) {
   );
 }
 
+// تحويل الاتصال أثناء المباراة: لا يمس المؤقت ولا الأسئلة ولا النقاط
+function VideoSwitch({ st, send }) {
+  const meet = isMeet(st);
+  const go = (mode) => {
+    if (mode === "meet" && !st.video?.has_link) { toast.error("أضف رابط جوجل ميت الاحتياطي في إعدادات الدوري أولاً"); return; }
+    if (window.confirm(mode === "meet" ? "تحويل المدرستين وشاشة العرض إلى جوجل ميت الآن؟ يستمر المؤقت والأسئلة كما هي." : "العودة إلى فيديو المنصة الآن؟")) send({ t: "video", mode });
+  };
+  return (
+    <div className="flex items-center justify-between gap-2 bg-white rounded-2xl px-3.5 py-2.5 shadow-[0_8px_20px_rgba(16,40,30,0.05)]" data-testid="video-switch">
+      <span className="text-sm"><span className="text-[#5B6660]">الاتصال: </span><b>{meet ? "جوجل ميت" : "فيديو المنصة"}</b></span>
+      {meet
+        ? <button type="button" className="btn btn-soft text-xs py-2 px-3" onClick={() => go("livekit")} data-testid="switch-to-livekit">العودة إلى فيديو المنصة</button>
+        : <button type="button" className="btn btn-gold text-xs py-2 px-3" onClick={() => go("meet")} data-testid="switch-to-meet">التحويل إلى جوجل ميت</button>}
+    </div>
+  );
+}
+
 function Running({ st, send }) {
   return (
     <div className="flex gap-5 items-start">
       <aside className="w-[280px] flex flex-col gap-4 shrink-0"><Queue st={st} /><TiebreakCard st={st} send={send} /></aside>
       <section className="flex-1 min-w-0 flex flex-col gap-[18px]"><CurrentCard st={st} send={send} /><NextPreview st={st} send={send} /></section>
       <section className="w-[400px] flex flex-col gap-4 shrink-0">
+        <VideoSwitch st={st} send={send} />
         {isMeet(st) ? <MeetPanel video={st.video} className="h-[240px]" testId="judge-meet-panel" note="كتم الفرق من لوحة التحكيم لا يعمل في ميت؛ استخدم أدوات ميت نفسها عند الحاجة." /> : (
         <div className="grid grid-cols-3 gap-2 h-[96px]">
           <div className="rounded-2xl p-[3px]" style={{ background: G }}><VideoTile match={(id) => id === "school-a"} small pair={false} offline={!st.online.a} testId="judge-video-a" /></div>

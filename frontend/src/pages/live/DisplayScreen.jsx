@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { useParams, useSearchParams } from "react-router-dom";
 import { useMatchSocket } from "@/lib/live";
 import { LiveVideo, isMeet } from "@/components/live/LiveVideo";
@@ -16,7 +17,7 @@ export default function DisplayScreen() {
   const { mid } = useParams();
   const [params] = useSearchParams();
   const key = params.get("key") || "";
-  const { state: st, conn, denied } = useMatchSocket(mid, { displayKey: key });
+  const { state: st, conn, denied } = useMatchSocket(mid, { displayKey: key, onAlert: (m) => toast.info(m.text, { duration: 10000 }) });
   if (denied) return <Center testId="display-denied"><div className="text-2xl font-extrabold">{denied}</div><div className="text-[#5B6660]">يفعّلها المحكّم من لوحة التحكيم</div></Center>;
   if (!st) return <Center testId="display-loading">جارٍ الاتصال…</Center>;
   if (st.phase === "lobby") return (

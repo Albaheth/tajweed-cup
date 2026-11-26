@@ -127,7 +127,7 @@ function Finished({ st }) {
 
 export default function SchoolRoom() {
   const { mid } = useParams();
-  const { state: st, conn, denied, rtt, send } = useMatchSocket(mid, { onError: (t) => toast.error(t) });
+  const { state: st, conn, denied, rtt, send } = useMatchSocket(mid, { onError: (t) => toast.error(t), onAlert: (m) => toast.info(m.text, { duration: 10000 }) });
   const ans = useSchoolAnswer(st, send, conn, mid);
   if (denied) return <div dir="rtl" className="min-h-screen grid place-items-center text-xl font-bold" data-testid="room-denied">{denied}</div>;
   if (!st) return <div dir="rtl" className="min-h-screen grid place-items-center text-[#5B6660]">جارٍ الاتصال بالغرفة…</div>;

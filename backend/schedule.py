@@ -311,9 +311,29 @@ async def set_match_video(mid: str, body: MatchVideoIn, _: dict = Depends(admin_
     url = (body.url or "").strip()
     if url and not url.startswith("https://"):
         raise HTTPException(400, "رابط الاجتماع يجب أن يبدأ بـ https://")
-    if body.mode == "meet" and not url:
-        raise HTTPException(400, "أضف رابط اجتماع جوجل ميت لهذه المباراة")
+    if body.mode == "meet" and not url and not (await db.settings.find_one({"id": "video_private"}, NO_ID) or {}).get("meet_url"):
+        raise HTTPException(400, "أضف رابط جوجل ميت لهذه المباراة، أو الرابط الاحتياطي العام في إعدادات الدوري")
     if not await db.matches.count_documents({"id": mid}):
         raise HTTPException(404, "المباراة غير موجودة")
     await db.match_video.update_one({"match_id": mid}, {"$set": {"match_id": mid, "mode": body.mode, "url": url, "updated_at": now_iso()}}, upsert=True)
     return {"mode": body.mode, "url": url}
+
+
+# ---------- الرابط الاحتياطي العام لجوجل ميت (خاص بالإدارة، لا يظهر في الإعدادات العامة) ----------
+class VideoLinkIn(BaseModel):
+    url: Optional[str] = None
+
+
+@router.get("/league/video-link")
+async def get_video_link(_: dict = Depends(admin_dep)):
+    doc = await db.settings.find_one({"id": "video_private"}, NO_ID) or {}
+    return {"url": doc.get("meet_url") or ""}
+
+
+@router.put("/league/video-link")
+async def set_video_link(body: VideoLinkIn, _: dict = Depends(admin_dep)):
+    url = (body.url or "").strip()
+    if url and not url.startswith("https://"):
+        raise HTTPException(400, "رابط الاجتماع يجب أن يبدأ بـ https://")
+    await db.settings.update_one({"id": "video_private"}, {"$set": {"id": "video_private", "meet_url": url, "updated_at": now_iso()}}, upsert=True)
+    return {"url": url}
