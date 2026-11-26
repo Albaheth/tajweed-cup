@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { Navigate, useLocation } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import { api, getToken, setToken } from "./api";
 
 const AuthCtx = createContext(null);
@@ -7,6 +8,7 @@ const AuthCtx = createContext(null);
 export const homeFor = (role) => (role === "school" ? "/school" : role === "judge" ? "/admin/live" : "/admin");
 
 export function AuthProvider({ children }) {
+  const qc = useQueryClient();
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(!!getToken());
 
@@ -17,12 +19,14 @@ export function AuthProvider({ children }) {
 
   const login = async (username, password) => {
     const { data } = await api.post("/auth/login", { username, password });
+    qc.clear();
     setToken(data.token);
     setUser(data.user);
     return data.user;
   };
   const logout = () => {
     setToken(null);
+    qc.clear();
     setUser(null);
   };
   return <AuthCtx.Provider value={{ user, setUser, loading, login, logout }}>{children}</AuthCtx.Provider>;

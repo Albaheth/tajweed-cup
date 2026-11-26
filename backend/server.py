@@ -120,6 +120,8 @@ async def get_file(path: str, auth: Optional[str] = Query(None)):
     if not record["public"]:
         user = await user_from_token(auth)
         allowed = user and (user["role"] in STAFF_ROLES or (record.get("owner_school_id") and user.get("school_id") == record["owner_school_id"]))
+        if user and not allowed and user["role"] == "school":
+            allowed = bool(await db.schools.find_one({"id": user["school_id"], "students.photo": path}, {"_id": 0, "id": 1}))
         if not allowed:
             raise HTTPException(403, "غير مسموح")
     data, ctype = await asyncio.to_thread(get_object, path)

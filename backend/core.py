@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 import bcrypt
 import jwt
 from dotenv import load_dotenv
-from fastapi import Depends, Header, HTTPException
+from fastapi import Depends, Header, HTTPException, Request
 from motor.motor_asyncio import AsyncIOMotorClient
 
 load_dotenv(Path(__file__).parent / ".env")
@@ -84,11 +84,13 @@ async def user_from_token(token: str | None) -> dict | None:
     return user
 
 
-async def current_user(authorization: str = Header(None)) -> dict:
+async def current_user(request: Request, authorization: str = Header(None)) -> dict:
     token = authorization[7:] if authorization and authorization.startswith("Bearer ") else None
     user = await user_from_token(token)
     if not user:
         raise HTTPException(401, "انتهت الجلسة، يرجى تسجيل الدخول")
+    if user.get("must_change_password") and request.url.path not in ("/api/auth/me", "/api/auth/change-password"):
+        raise HTTPException(403, "يجب تغيير كلمة المرور المؤقتة أولاً")
     return user
 
 
@@ -142,11 +144,11 @@ async def compute_standings() -> list:
     finished = await db.matches.find({"status": "finished"}, NO_ID).to_list(5000)
     for m in finished:
         a, b = m["school_a_id"], m["school_b_id"]
-        if a not in table or b not in table:
-            continue
         w = winner_of(m)
         for sid, score, correct in ((a, m.get("score_a") or 0, m.get("correct_a") or 0), (b, m.get("score_b") or 0, m.get("correct_b") or 0)):
-            row = table[sid]
+            row = table.get(sid)
+            if row is None:
+                continue
             row["played"] += 1
             row["qp"] += score
             row["correct"] += correct
