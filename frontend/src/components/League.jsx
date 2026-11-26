@@ -1,0 +1,100 @@
+import { useEffect, useState } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import { fmtDate, fmtTime, shortName, ROUND_STATE, num, GRADS } from "@/lib/fmt";
+import { Icon } from "./Icon";
+import { RichText } from "./RichText";
+
+const MatchScore = ({ m }) => {
+  const done = m.status === "finished";
+  const cA = done && m.score_a > m.score_b ? "#0B5E45" : "#8A938E";
+  const cB = done && m.score_b > m.score_a ? "#0B5E45" : "#8A938E";
+  return (
+    <div className="card rounded-[24px] px-[22px] py-5" data-testid={`public-match-${m.id}`}>
+      <div className="flex justify-between text-[13px] text-[#5B6660]">
+        <span>{fmtDate(m.scheduled_at)} · {fmtTime(m.scheduled_at)}</span>
+        <span className={`chip ${done ? "chip-mint" : "chip-gray"}`}>{done ? "انتهت" : "مجدولة"}</span>
+      </div>
+      <div className="flex items-center justify-between mt-4 gap-2">
+        <span className="font-bold text-[17px]">{shortName(m.school_a?.name)}</span>
+        {done ? (
+          <span className="text-[26px] font-extrabold whitespace-nowrap"><span style={{ color: cA }}>{num(m.score_a)}</span><span className="text-[#C9962E]"> – </span><span style={{ color: cB }}>{num(m.score_b)}</span></span>
+        ) : (
+          <span className="w-9 h-9 rounded-xl grid place-items-center text-[13px] font-bold shrink-0" style={{ background: GRADS[1] }}>ضد</span>
+        )}
+        <span className="font-bold text-[17px]">{shortName(m.school_b?.name)}</span>
+      </div>
+    </div>
+  );
+};
+
+export const RoundsTabs = ({ rounds = [], defaultRound }) => {
+  const [active, setActive] = useState(defaultRound || rounds[0]?.round);
+  useEffect(() => { if (defaultRound) setActive(defaultRound); }, [defaultRound]);
+  const current = rounds.find((r) => r.round === active);
+  return (
+    <section>
+      <div className="flex justify-between items-center mb-5">
+        <h2 className="text-[40px] font-extrabold m-0 leading-tight">الجولات</h2>
+        <div className="flex gap-1.5 bg-white p-1.5 rounded-full shadow-[0_8px_24px_rgba(16,40,30,0.06)]">
+          {rounds.map((r) => (
+            <button key={r.round} type="button" onClick={() => setActive(r.round)} data-testid={`round-tab-${r.round}`}
+              className="text-sm rounded-full px-4 py-2 border-0 cursor-pointer transition-colors"
+              style={r.round === active ? { background: GRADS[0], color: "#fff", fontWeight: 700 } : { background: "transparent", color: "#2B332F" }}>
+              الجولة {r.round}
+            </button>
+          ))}
+        </div>
+      </div>
+      <AnimatePresence mode="wait">
+        <motion.div key={active} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="grid grid-cols-4 gap-[18px]">
+          {current?.matches.map((m) => <MatchScore key={m.id} m={m} />)}
+        </motion.div>
+      </AnimatePresence>
+      {current?.byes?.length > 0 && <div className="mt-3 text-sm text-[#5B6660]">تستريح في هذه الجولة: {current.byes.map((b) => b.name).join("، ")}</div>}
+      {!rounds.length && <div className="card p-10 text-center text-[#5B6660]">لم يُولَّد الجدول بعد</div>}
+    </section>
+  );
+};
+
+export const RoundCard = ({ r, onMatchClick }) => {
+  const st = ROUND_STATE[r.state];
+  const next = r.state === "upcoming";
+  return (
+    <div className="bg-white rounded-[24px] px-5 py-[18px]" data-testid={`round-card-${r.round}`}
+      style={{ boxShadow: next ? "0 0 0 2px #F0CF7A, 0 18px 40px rgba(201,150,46,0.2)" : "0 12px 32px rgba(16,40,30,0.07)" }}>
+      <div className="flex justify-between items-center"><span className="font-extrabold text-[17px]">الجولة {r.round}</span><span className={`chip ${st.cls}`}>{st.label}</span></div>
+      <div className="text-[13px] text-[#5B6660] mt-0.5 mb-2">{fmtDate(r.date)} · {fmtTime(r.date)}</div>
+      {r.matches.map((m) => (
+        <button key={m.id} type="button" disabled={!onMatchClick} onClick={() => onMatchClick?.(m)} data-testid={`match-row-${m.id}`}
+          className="w-full flex justify-between items-center text-sm py-1.5 border-0 border-t border-solid border-[#F0F3F1] bg-transparent cursor-pointer disabled:cursor-default hover:bg-[#F7F9F8] rounded-md px-1 transition-colors">
+          <span className="font-semibold">{shortName(m.school_a?.name)}</span>
+          {m.status === "finished" ? <span className="text-xs font-extrabold text-[#0B5E45]">{num(m.score_a)} – {num(m.score_b)}</span> : <span className="text-xs text-[#8A6216] font-bold">ضد</span>}
+          <span className="font-semibold">{shortName(m.school_b?.name)}</span>
+        </button>
+      ))}
+      {r.byes?.length > 0 && <div className="text-xs text-[#5B6660] pt-2 border-t border-[#F0F3F1]">استراحة: {r.byes.map((b) => shortName(b.name)).join("، ")}</div>}
+    </div>
+  );
+};
+
+const TAG_STYLE = { "إعلان": ["bell", GRADS[0]], "تنبيه تقني": ["wifi", GRADS[2]], "تكريم": ["star", GRADS[1]], "خبر": ["book", GRADS[3]] };
+
+export const NewsList = ({ items = [] }) => (
+  <div className="flex flex-col gap-3.5" data-testid="news-list">
+    {items.map((n, i) => {
+      const [icon, g] = TAG_STYLE[n.tag] || TAG_STYLE["خبر"];
+      return (
+        <motion.article key={n.id} initial={{ opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: i * 0.06 }}
+          className="card rounded-[22px] px-5 py-[18px] flex gap-3.5" data-testid={`news-item-${n.id}`}>
+          <span className="tile w-[46px] h-[46px]" style={{ background: g }}><Icon name={icon} size={22} color="#fff" /></span>
+          <div>
+            <div className="text-[13px] text-[#8A6216] font-semibold">{n.tag} · {fmtDate(n.published_at)}</div>
+            <div className="font-bold text-[17px] leading-normal mt-0.5">{n.title}</div>
+            <RichText as="div" text={n.body} className="text-sm text-[#5B6660] leading-relaxed mt-0.5" />
+          </div>
+        </motion.article>
+      );
+    })}
+    {!items.length && <div className="card p-8 text-center text-[#5B6660]">لا توجد أخبار بعد</div>}
+  </div>
+);

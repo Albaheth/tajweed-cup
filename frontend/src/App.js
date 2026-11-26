@@ -1,57 +1,100 @@
-import { useEffect } from "react";
-import "@/App.css";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
-import axios from "axios";
-import { HOME } from "@/constants/testIds";
+import { BrowserRouter, Routes, Route, Navigate, Outlet } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { Toaster } from "sonner";
+import { AuthProvider, RequireRole, useAuth } from "@/lib/auth";
+import { api } from "@/lib/api";
+import { DashLayout } from "@/components/DashLayout";
+import Home from "@/pages/Home";
+import Login, { ChangePassword } from "@/pages/Login";
+import Overview from "@/pages/admin/Overview";
+import Schools from "@/pages/admin/Schools";
+import LoginCards from "@/pages/admin/LoginCards";
+import LeaguePlan from "@/pages/admin/LeaguePlan";
+import NewsAdmin from "@/pages/admin/NewsAdmin";
+import MessagesAdmin from "@/pages/admin/MessagesAdmin";
+import Branding from "@/pages/admin/Branding";
+import Accounts from "@/pages/admin/Accounts";
+import Soon from "@/pages/Soon";
+import SchoolHome from "@/pages/school/SchoolHome";
+import SchoolProfile from "@/pages/school/SchoolProfile";
+import { SchoolResults, SchoolStandings, SchoolNews, SchoolMessagesPage } from "@/pages/school/SchoolPages";
+import CameraTest from "@/pages/school/CameraTest";
 
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
-const API = `${BACKEND_URL}/api`;
+const ADMIN = ["super_admin", "admin"];
+const STAFF = ["super_admin", "admin", "judge"];
 
-const Home = () => {
-  const helloWorldApi = async () => {
-    try {
-      const response = await axios.get(`${API}/`);
-      console.log(response.data.message);
-    } catch (e) {
-      console.error(e, `errored out requesting / api`);
-    }
-  };
-
-  useEffect(() => {
-    helloWorldApi();
-  }, []);
-
+function AdminShell() {
+  const { user } = useAuth();
+  const isAdmin = ADMIN.includes(user?.role);
+  const { data } = useQuery({ queryKey: ["unread"], queryFn: () => api.get("/messages/unread-count").then((r) => r.data), enabled: isAdmin, refetchInterval: 30_000 });
+  const all = [
+    { id: "overview", to: "/admin", end: true, label: "لوحة المعلومات", icon: "home", roles: ADMIN },
+    { id: "schools", to: "/admin/schools", label: "المدارس", icon: "school", roles: ADMIN },
+    { id: "league", to: "/admin/league", label: "خطة الدوري", icon: "trophy", roles: ADMIN },
+    { id: "questions", to: "/admin/questions", label: "بنك الأسئلة", icon: "book", roles: ADMIN },
+    { id: "live", to: "/admin/live", label: "المباراة المباشرة", icon: "video", roles: STAFF },
+    { id: "news", to: "/admin/news", label: "الأخبار", icon: "bell", roles: ADMIN },
+    { id: "messages", to: "/admin/messages", label: "الرسائل", icon: "msg", roles: ADMIN, badge: data?.count },
+    { id: "branding", to: "/admin/branding", label: "الهوية والشعارات", icon: "brush", roles: ADMIN },
+    { id: "accounts", to: "/admin/accounts", label: "الحسابات الإدارية", icon: "users", roles: ["super_admin"] },
+  ];
   return (
-    // The marker attribute below lets the platform probe detect the stock splash — remove it with this page
-    <div data-emergent-splash>
-      <header className="App-header">
-        <a
-          data-testid={HOME.emergentLink}
-          className="App-link"
-          href="https://emergent.sh"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <img src="https://avatars.githubusercontent.com/in/1201222?s=120&u=2686cf91179bbafbc7a71bfbc43004cf9ae1acea&v=4" />
-        </a>
-        <p className="mt-5">Building something incredible ~!</p>
-      </header>
-    </div>
-  );
-};
-
-function App() {
-  return (
-    <div className="App">
-      <BrowserRouter>
-        <Routes>
-          <Route path="/" element={<Home />}>
-            <Route index element={<Home />} />
-          </Route>
-        </Routes>
-      </BrowserRouter>
-    </div>
+    <DashLayout nav={all.filter((n) => n.roles.includes(user?.role))} subtitle={user?.role === "judge" ? "لوحة التحكيم" : "لوحة الإدارة"}>
+      <Outlet />
+    </DashLayout>
   );
 }
 
-export default App;
+function SchoolShell() {
+  const nav = [
+    { id: "s-home", to: "/school", end: true, label: "الرئيسية", icon: "home" },
+    { id: "s-room", to: "/school/room", label: "غرفة المسابقة", icon: "video" },
+    { id: "s-results", to: "/school/results", label: "النتائج", icon: "chart" },
+    { id: "s-standings", to: "/school/standings", label: "الترتيب", icon: "trophy" },
+    { id: "s-news", to: "/school/news", label: "الأخبار", icon: "bell" },
+    { id: "s-messages", to: "/school/messages", label: "مراسلة الإدارة", icon: "msg" },
+    { id: "s-profile", to: "/school/profile", label: "ملف المدرسة", icon: "school" },
+    { id: "s-camera", to: "/school/camera", label: "اختبار الكاميرا", icon: "cam" },
+  ];
+  return <DashLayout nav={nav} subtitle="حساب المدرسة"><Outlet /></DashLayout>;
+}
+
+const guard = (roles, el) => <RequireRole roles={roles}>{el}</RequireRole>;
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/" element={<Home />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/change-password" element={guard(null, <ChangePassword />)} />
+          <Route path="/print/cards" element={guard(ADMIN, <LoginCards />)} />
+          <Route path="/admin" element={guard(STAFF, <AdminShell />)}>
+            <Route index element={guard(ADMIN, <Overview />)} />
+            <Route path="schools" element={guard(ADMIN, <Schools />)} />
+            <Route path="league" element={guard(ADMIN, <LeaguePlan />)} />
+            <Route path="questions" element={guard(ADMIN, <Soon title="بنك الأسئلة" phase={2} text="بنك الأسئلة واللصق الجماعي والمحلل وسجل الاستخدام. الأسئلة التجريبية الثلاثون محفوظة مسبقاً في قاعدة البيانات." />)} />
+            <Route path="live" element={<Soon title="المباراة المباشرة" phase={3} text="غرفة المسابقة بالفيديو المباشر ولوحة التحكيم والأسئلة الترجيحية." />} />
+            <Route path="news" element={guard(ADMIN, <NewsAdmin />)} />
+            <Route path="messages" element={guard(ADMIN, <MessagesAdmin />)} />
+            <Route path="branding" element={guard(ADMIN, <Branding />)} />
+            <Route path="accounts" element={guard(["super_admin"], <Accounts />)} />
+          </Route>
+          <Route path="/school" element={guard(["school"], <SchoolShell />)}>
+            <Route index element={<SchoolHome />} />
+            <Route path="room" element={<Soon title="غرفة المسابقة" phase={3} text="تُفتح غرفة المسابقة المباشرة قبل موعد مباراتكم بـ 15 دقيقة." />} />
+            <Route path="results" element={<SchoolResults />} />
+            <Route path="standings" element={<SchoolStandings />} />
+            <Route path="news" element={<SchoolNews />} />
+            <Route path="messages" element={<SchoolMessagesPage />} />
+            <Route path="profile" element={<SchoolProfile />} />
+            <Route path="camera" element={<CameraTest />} />
+          </Route>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </BrowserRouter>
+      <Toaster position="top-center" dir="rtl" richColors toastOptions={{ style: { fontFamily: "Changa" } }} />
+    </AuthProvider>
+  );
+}

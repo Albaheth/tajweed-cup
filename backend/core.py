@@ -1,0 +1,199 @@
+import os
+import uuid
+import secrets
+from functools import cmp_to_key
+from pathlib import Path
+from datetime import datetime, timezone, timedelta
+from zoneinfo import ZoneInfo
+
+import bcrypt
+import jwt
+from dotenv import load_dotenv
+from fastapi import Depends, Header, HTTPException
+from motor.motor_asyncio import AsyncIOMotorClient
+
+load_dotenv(Path(__file__).parent / ".env")
+
+client = AsyncIOMotorClient(os.environ["MONGO_URL"])
+db = client[os.environ["DB_NAME"]]
+JWT_SECRET = os.environ["JWT_SECRET"]
+MUSCAT = ZoneInfo("Asia/Muscat")
+
+ADMIN_ROLES = ("super_admin", "admin")
+STAFF_ROLES = ("super_admin", "admin", "judge")
+GOVERNORATES = [
+    "مسقط", "ظفار", "مسندم", "البريمي", "الداخلية", "شمال الباطنة",
+    "جنوب الباطنة", "جنوب الشرقية", "شمال الشرقية", "الظاهرة", "الوسطى",
+]
+DEFAULT_SETTINGS = {
+    "id": "league", "system": "round_robin", "questions_per_match": 7, "default_points": 1,
+    "default_time": 60, "win_points": 3, "loss_points": 0, "question_mode": "no_repeat_school",
+    "honors": 3, "tiebreak": "sudden_questions",
+}
+NO_ID = {"_id": 0}
+
+
+def clean(x):
+    if isinstance(x, list):
+        return [clean(i) for i in x]
+    if isinstance(x, dict):
+        return {k: clean(v) for k, v in x.items() if k != "_id"}
+    return x
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def new_id() -> str:
+    return str(uuid.uuid4())
+
+
+def hash_pw(pw: str) -> str:
+    return bcrypt.hashpw(pw.encode(), bcrypt.gensalt()).decode()
+
+
+def verify_pw(pw: str, hashed: str) -> bool:
+    return bcrypt.checkpw(pw.encode(), hashed.encode())
+
+
+def gen_password(n: int = 8) -> str:
+    alphabet = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789"
+    return "".join(secrets.choice(alphabet) for _ in range(n))
+
+
+def make_token(user: dict) -> str:
+    payload = {"sub": user["id"], "role": user["role"], "exp": datetime.now(timezone.utc) + timedelta(days=7)}
+    return jwt.encode(payload, JWT_SECRET, algorithm="HS256")
+
+
+def public_user(u: dict) -> dict:
+    return {k: u.get(k) for k in ("id", "username", "full_name", "role", "school_id", "active", "must_change_password", "created_at")}
+
+
+async def user_from_token(token: str | None) -> dict | None:
+    if not token:
+        return None
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
+    except jwt.PyJWTError:
+        return None
+    user = await db.users.find_one({"id": payload["sub"]}, NO_ID)
+    if not user or not user.get("active", True):
+        return None
+    return user
+
+
+async def current_user(authorization: str = Header(None)) -> dict:
+    token = authorization[7:] if authorization and authorization.startswith("Bearer ") else None
+    user = await user_from_token(token)
+    if not user:
+        raise HTTPException(401, "انتهت الجلسة، يرجى تسجيل الدخول")
+    return user
+
+
+def require(*roles):
+    async def dep(user: dict = Depends(current_user)) -> dict:
+        if user["role"] not in roles:
+            raise HTTPException(403, "لا تملك صلاحية لهذه العملية")
+        return user
+    return dep
+
+
+async def get_settings() -> dict:
+    s = await db.settings.find_one({"id": "league"}, NO_ID)
+    return {**DEFAULT_SETTINGS, **(s or {})}
+
+
+def local_to_utc_iso(date_str: str, time_str: str) -> str:
+    dt = datetime.fromisoformat(f"{date_str}T{time_str}").replace(tzinfo=MUSCAT)
+    return dt.astimezone(timezone.utc).isoformat()
+
+
+def round_robin(ids: list) -> list:
+    teams = list(ids)
+    if len(teams) % 2:
+        teams.append(None)
+    n = len(teams)
+    fixed, rot = teams[0], teams[1:]
+    rounds = []
+    for _ in range(n - 1):
+        order = [fixed] + rot
+        pairs = [(order[k], order[n - 1 - k]) for k in range(n // 2)]
+        rounds.append([p for p in pairs if p[0] and p[1]])
+        rot = [rot[-1]] + rot[:-1]
+    return rounds
+
+
+def winner_of(m: dict):
+    if m.get("winner_id"):
+        return m["winner_id"]
+    sa, sb = m.get("score_a") or 0, m.get("score_b") or 0
+    if sa == sb:
+        return None
+    return m["school_a_id"] if sa > sb else m["school_b_id"]
+
+
+async def compute_standings() -> list:
+    s = await get_settings()
+    schools = await db.schools.find({}, {"_id": 0, "id": 1, "name": 1, "governorate": 1, "logo": 1}).to_list(2000)
+    table = {x["id"]: {**x, "played": 0, "won": 0, "lost": 0, "qp": 0, "pts": 0, "correct": 0} for x in schools}
+    h2h = {}
+    finished = await db.matches.find({"status": "finished"}, NO_ID).to_list(5000)
+    for m in finished:
+        a, b = m["school_a_id"], m["school_b_id"]
+        if a not in table or b not in table:
+            continue
+        w = winner_of(m)
+        for sid, score, correct in ((a, m.get("score_a") or 0, m.get("correct_a") or 0), (b, m.get("score_b") or 0, m.get("correct_b") or 0)):
+            row = table[sid]
+            row["played"] += 1
+            row["qp"] += score
+            row["correct"] += correct
+            if w == sid:
+                row["won"] += 1
+                row["pts"] += s["win_points"]
+            else:
+                row["lost"] += 1
+                row["pts"] += s["loss_points"]
+        if w:
+            loser = b if w == a else a
+            h2h[(w, loser)] = h2h.get((w, loser), 0) + 1
+
+    def cmp(x, y):
+        for key in ("pts", "qp"):
+            if x[key] != y[key]:
+                return y[key] - x[key]
+        hx, hy = h2h.get((x["id"], y["id"]), 0), h2h.get((y["id"], x["id"]), 0)
+        if hx != hy:
+            return hy - hx
+        return (x["name"] > y["name"]) - (x["name"] < y["name"])
+
+    rows = sorted(table.values(), key=cmp_to_key(cmp))
+    for i, r in enumerate(rows):
+        r["position"] = i + 1
+    return rows
+
+
+async def rounds_view() -> list:
+    schools = {x["id"]: x for x in await db.schools.find({}, {"_id": 0, "id": 1, "name": 1, "governorate": 1, "logo": 1}).to_list(2000)}
+    matches = await db.matches.find({}, {"_id": 0, "questions": 0, "answers": 0}).sort([("round", 1), ("scheduled_at", 1)]).to_list(5000)
+    by_round = {}
+    for m in matches:
+        m["school_a"] = schools.get(m["school_a_id"])
+        m["school_b"] = schools.get(m["school_b_id"])
+        by_round.setdefault(m["round"], []).append(m)
+    out, next_marked = [], False
+    for r in sorted(by_round):
+        ms = by_round[r]
+        playing = {x for m in ms for x in (m["school_a_id"], m["school_b_id"])}
+        done = all(m["status"] == "finished" for m in ms)
+        state = "finished" if done else ("upcoming" if not next_marked else "scheduled")
+        if not done:
+            next_marked = True
+        out.append({
+            "round": r, "state": state, "matches": ms,
+            "date": min(m["scheduled_at"] for m in ms),
+            "byes": [schools[i] for i in schools if i not in playing],
+        })
+    return out

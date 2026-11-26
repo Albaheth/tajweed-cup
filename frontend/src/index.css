@@ -2,114 +2,109 @@
 @tailwind components;
 @tailwind utilities;
 
-body {
-    margin: 0;
-    font-family:
-        -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto", "Oxygen",
-        "Ubuntu", "Cantarell", "Fira Sans", "Droid Sans", "Helvetica Neue",
-        sans-serif;
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
-}
-
-code {
-    font-family:
-        source-code-pro, Menlo, Monaco, Consolas, "Courier New", monospace;
+@font-face {
+    font-family: "KFGQPC Uthmanic Script HAFS";
+    src: url("./assets/fonts/UthmanicHafs.ttf") format("truetype");
+    font-display: swap;
 }
 
 @layer base {
     :root {
-        --background: 0 0% 100%;
-        --foreground: 0 0% 3.9%;
+        --g1: #0B5E45;
+        --g2: #16A37A;
+        --gdark: #08402F;
+        --gold-text: #8A6216;
+        --bg: #F4F7F5;
+        --ink: #101412;
+        --ink2: #5B6660;
+        --mint: #E3F4EC;
+        --cream: #FBF1DA;
+        --err: #B42318;
+        --grad: linear-gradient(135deg, #0B5E45, #16A37A);
+        --grad-gold: linear-gradient(135deg, #F0CF7A, #C9962E);
+        --grad-blue: linear-gradient(135deg, #3F8FD9, #2A6FB8);
+        --grad-purple: linear-gradient(135deg, #8E7CE0, #6A55C9);
+        --shadow: 0 12px 32px rgba(16, 40, 30, 0.07);
+
+        --background: 150 14% 96%;
+        --foreground: 150 11% 7%;
         --card: 0 0% 100%;
-        --card-foreground: 0 0% 3.9%;
+        --card-foreground: 150 11% 7%;
         --popover: 0 0% 100%;
-        --popover-foreground: 0 0% 3.9%;
-        --primary: 0 0% 9%;
-        --primary-foreground: 0 0% 98%;
-        --secondary: 0 0% 96.1%;
-        --secondary-foreground: 0 0% 9%;
-        --muted: 0 0% 96.1%;
-        --muted-foreground: 0 0% 45.1%;
-        --accent: 0 0% 96.1%;
-        --accent-foreground: 0 0% 9%;
-        --destructive: 0 84.2% 60.2%;
-        --destructive-foreground: 0 0% 98%;
-        --border: 0 0% 89.8%;
-        --input: 0 0% 89.8%;
-        --ring: 0 0% 3.9%;
-        --chart-1: 12 76% 61%;
-        --chart-2: 173 58% 39%;
-        --chart-3: 197 37% 24%;
-        --chart-4: 43 74% 66%;
-        --chart-5: 27 87% 67%;
-        --radius: 0.5rem;
+        --popover-foreground: 150 11% 7%;
+        --primary: 162 79% 21%;
+        --primary-foreground: 0 0% 100%;
+        --secondary: 152 45% 92%;
+        --secondary-foreground: 162 79% 21%;
+        --muted: 150 10% 95%;
+        --muted-foreground: 150 5% 38%;
+        --accent: 152 45% 92%;
+        --accent-foreground: 162 79% 21%;
+        --destructive: 4 76% 40%;
+        --destructive-foreground: 0 0% 100%;
+        --border: 150 10% 90%;
+        --input: 150 10% 90%;
+        --ring: 162 76% 36%;
+        --radius: 1rem;
     }
-    .dark {
-        --background: 0 0% 3.9%;
-        --foreground: 0 0% 98%;
-        --card: 0 0% 3.9%;
-        --card-foreground: 0 0% 98%;
-        --popover: 0 0% 3.9%;
-        --popover-foreground: 0 0% 98%;
-        --primary: 0 0% 98%;
-        --primary-foreground: 0 0% 9%;
-        --secondary: 0 0% 14.9%;
-        --secondary-foreground: 0 0% 98%;
-        --muted: 0 0% 14.9%;
-        --muted-foreground: 0 0% 63.9%;
-        --accent: 0 0% 14.9%;
-        --accent-foreground: 0 0% 98%;
-        --destructive: 0 62.8% 30.6%;
-        --destructive-foreground: 0 0% 98%;
-        --border: 0 0% 14.9%;
-        --input: 0 0% 14.9%;
-        --ring: 0 0% 83.1%;
-        --chart-1: 220 70% 50%;
-        --chart-2: 160 60% 45%;
-        --chart-3: 30 80% 55%;
-        --chart-4: 280 65% 60%;
-        --chart-5: 340 75% 55%;
-    }
-}
-
-@layer base {
-    * {
-        @apply border-border;
-    }
+    * { @apply border-border; box-sizing: border-box; }
+    html, body { min-width: 1280px; }
     body {
-        @apply bg-background text-foreground;
+        margin: 0;
+        font-family: "Changa", sans-serif;
+        background: var(--bg);
+        color: var(--ink);
+        -webkit-font-smoothing: antialiased;
     }
+    button, input, select, textarea { font-family: inherit; }
+    ::selection { background: #F0CF7A; color: #101412; }
 }
 
-@layer base {
-    [data-debug-wrapper="true"] {
-        display: contents !important;
-    }
+.quran {
+    font-family: "KFGQPC Uthmanic Script HAFS", "Amiri Quran", serif;
+    font-size: 1.18em;
+    line-height: 1.9;
+    font-weight: 400;
+}
 
-    [data-debug-wrapper="true"] > * {
-        margin-left: inherit;
-        margin-right: inherit;
-        margin-top: inherit;
-        margin-bottom: inherit;
-        padding-left: inherit;
-        padding-right: inherit;
-        padding-top: inherit;
-        padding-bottom: inherit;
-        column-gap: inherit;
-        row-gap: inherit;
-        gap: inherit;
-        border-left-width: inherit;
-        border-right-width: inherit;
-        border-top-width: inherit;
-        border-bottom-width: inherit;
-        border-left-style: inherit;
-        border-right-style: inherit;
-        border-top-style: inherit;
-        border-bottom-style: inherit;
-        border-left-color: inherit;
-        border-right-color: inherit;
-        border-top-color: inherit;
-        border-bottom-color: inherit;
+@layer components {
+    .card { background: #fff; border-radius: 26px; box-shadow: var(--shadow); }
+    .grad-text {
+        background: linear-gradient(90deg, #0B5E45, #16A37A 55%, #C9962E);
+        -webkit-background-clip: text; background-clip: text; color: transparent;
     }
+    .btn {
+        display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+        border: none; cursor: pointer; font-weight: 700; font-size: 15px;
+        border-radius: 14px; padding: 12px 22px; text-decoration: none;
+        transition: transform .18s ease, box-shadow .18s ease, opacity .18s ease, background-color .18s ease;
+    }
+    .btn:hover { transform: translateY(-1px); }
+    .btn:active { transform: translateY(0) scale(.98); }
+    .btn:disabled { opacity: .5; cursor: not-allowed; transform: none; }
+    .btn-primary { background: var(--grad); color: #fff; box-shadow: 0 12px 26px rgba(11, 94, 69, .28); }
+    .btn-gold { background: var(--grad-gold); color: #101412; box-shadow: 0 12px 26px rgba(201, 150, 46, .25); }
+    .btn-white { background: #fff; color: var(--ink); box-shadow: 0 8px 20px rgba(16, 40, 30, .06); font-weight: 600; }
+    .btn-soft { background: var(--mint); color: var(--g1); }
+    .btn-danger { background: #FDECEA; color: var(--err); }
+    .chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; white-space: nowrap; }
+    .chip-mint { background: var(--mint); color: var(--g1); }
+    .chip-cream { background: var(--cream); color: #6B5320; }
+    .chip-gray { background: #F1F4F2; color: #3A3A3A; }
+    .chip-gold { background: var(--grad-gold); color: #101412; }
+    .chip-red { background: #FDECEA; color: var(--err); }
+    .field {
+        width: 100%; height: 48px; padding: 0 14px; border: 1px solid #E3E8E5; border-radius: 14px;
+        background: #F7F9F8; font-size: 15px; color: var(--ink); outline: none;
+        transition: border-color .15s ease, box-shadow .15s ease, background-color .15s ease;
+    }
+    textarea.field { height: auto; padding: 12px 14px; resize: vertical; }
+    .field:focus { border-color: #16A37A; background: #fff; box-shadow: 0 0 0 4px rgba(22, 163, 122, .12); }
+    .label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600; }
+    .tile { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; border-radius: 14px; color: #fff; }
+}
+
+@media print {
+    .no-print { display: none !important; }
+    html, body { min-width: 0; background: #fff; }
 }

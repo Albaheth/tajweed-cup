@@ -1,0 +1,54 @@
+import { motion } from "framer-motion";
+import { SchoolBadge } from "./Brand";
+import { MEDALS, num } from "@/lib/fmt";
+
+const Medal = ({ pos }) => (
+  <span
+    className="inline-grid place-items-center w-[34px] h-[34px] rounded-[11px] font-extrabold text-[15px]"
+    style={pos <= 3 ? { background: MEDALS[pos - 1], color: "#101412" } : { background: "#F1F4F2", color: "#2B332F" }}
+    data-testid={`standing-pos-${pos}`}
+  >
+    {pos}
+  </span>
+);
+
+export const StandingsTable = ({ rows = [], highlightId }) => (
+  <div className="card px-[10px] py-2" data-testid="standings-table">
+    <table className="w-full border-collapse text-base">
+      <thead>
+        <tr className="text-[#5B6660] text-sm">
+          <th className="text-right py-[14px] px-[18px] font-medium">المركز</th>
+          <th className="text-right py-[14px] px-2 font-medium">المدرسة</th>
+          {["لعب", "فاز", "خسر", "نقاط الأسئلة"].map((h) => <th key={h} className="text-center py-[14px] px-2 font-medium">{h}</th>)}
+          <th className="text-center py-[14px] px-[18px] font-medium">النقاط</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((s, i) => (
+          <motion.tr
+            key={s.id}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: i * 0.04 }}
+            style={i === 0 || s.id === highlightId ? { background: s.id === highlightId ? "#FBF1DA" : "#F2FAF6" } : { borderTop: "1px solid #F0F3F1" }}
+            data-testid={`standing-row-${s.id}`}
+          >
+            <td className="py-3 px-[18px]"><Medal pos={s.position} /></td>
+            <td className="py-3 px-2">
+              <div className="flex items-center gap-3">
+                <SchoolBadge school={s} soft />
+                <span><span className="block font-bold">{s.name}</span><span className="text-[13px] text-[#5B6660]">{s.governorate}</span></span>
+              </div>
+            </td>
+            <td className="text-center py-3 px-2">{s.played}</td>
+            <td className="text-center py-3 px-2">{s.won}</td>
+            <td className="text-center py-3 px-2">{s.lost}</td>
+            <td className="text-center py-3 px-2">{num(s.qp)}</td>
+            <td className="text-center py-3 px-[18px]"><span className="font-extrabold text-xl text-[#0B5E45]">{s.pts}</span></td>
+          </motion.tr>
+        ))}
+        {!rows.length && <tr><td colSpan={7} className="text-center py-10 text-[#5B6660]">لا توجد مدارس بعد</td></tr>}
+      </tbody>
+    </table>
+  </div>
+);
