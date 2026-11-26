@@ -58,7 +58,7 @@ async def upload_backup(file: UploadFile = File(...), _: dict = Depends(super_de
     cols = payload.get("collections") if isinstance(payload, dict) else None
     if not isinstance(cols, dict) or payload.get("app") != "tajweed-league" or not isinstance(cols.get("matches"), list):
         raise HTTPException(400, "هذا الملف ليس نسخة احتياطية من المنصة")
-    data = {c: [d for d in cols.get(c) or [] if isinstance(d, dict)] for c in SNAPSHOT}
+    data = {c: [d for d in cols[c] if isinstance(d, dict)] for c in SNAPSHOT if isinstance(cols.get(c), list)}
     bid = new_id()
     await db.backups.insert_one({"id": bid, "reason": f"نسخة مرفوعة من ملف ({file.filename})", "created_at": now_iso(), "data": data, "uploaded": True})
     return {"id": bid, "counts": {c: len(v) for c, v in data.items()}}

@@ -53,17 +53,33 @@ User choices:
 - Bulk paste: a parser for all 6 types plus an AI fallback (gpt-5.6-terra), a preview with green/gold cards and duplicate detection.
 - Linking questions to matches follows the question-use mode and takes simultaneous matches into account. Auto-fill is available, and usage is logged when a match finishes.
 
+## Implemented (2026-11-26) — Pre-phase-3 fixes + Phase 3 live room
+- Backups page (super admin only): list, restore with typed phrase «استعادة النسخة», an automatic pre-restore backup, blocked during a live match, upload a backup JSON (only the collections present in the file are restored; users/messages are not touched).
+- Question health (on-demand, so it reflects every reschedule/team change/new school): conflict alert on admin overview + league plan, an auto-replace button using unused questions of the same type, and a shortage forecast per type (default type mix spread across questions_per_match).
+- Per-match time override (time_override); round shifts skip overridden matches; a «اتباع موعد الجولة» checkbox resets it.
+- Live room: backend/live.py with the WebSocket /api/ws/match/{mid}, server-authoritative state in match.live, drafts saved in live_answers, and a 1s ticker that auto-locks answers on timeout.
+- Lobby opens 15 minutes early, with a device check, a connection-quality chip (WS round-trip time) and ready toggles. The judge starts once both teams are ready or with an override.
+- Disconnects: the timer auto-pauses and the judge is alerted. On reconnect the team returns to the same question with its draft (server + localStorage).
+- Judge panel: question queue, current-question controls (pause/resume/+30/lock/reveal), editing the next question, verdicts with first-press-wins and the judge's name shown, mute, tiebreak and finish (refused on a tie). Answers are frozen after a verdict or reveal.
+- Public display screen /display/{mid}?key=, enabled per match by the judge. Match log at /admin/matches/{mid}/log. School entry page at /school/room → /room/{mid}.
+- LiveKit: the code is wired (tokens, hidden display participant, server mute, client mic enforcement), but the LIVEKIT_URL/API_KEY/API_SECRET keys are not set yet, so the video tiles show placeholders.
+
 ## Open review points
-- Restoring from the automatic backups is not built; only listing them and exporting a full JSON exists.
-- Editing a match's teams or time after questions are assigned does not re-check question eligibility.
+- The LiveKit keys need to be added before video and audio work.
+- A failed restore midway has no rollback (the pre-restore backup can be restored manually).
+- The display link key is not rotated when the link is disabled and re-enabled, and already-connected display screens stay connected.
+- The WebSocket sends the session token in the URL query.
+- Judge permission is checked only when a judge connects.
+- If the server restarts mid-match, timers do not auto-pause.
+- Finish is allowed before every question is played (the judge's decision).
+- The tiebreak picker excludes any question used anywhere in the league.
+- Next-match may pick a past unplayed fixture.
 - In a partially played round, the scheduling pattern skips the whole round.
-- When a round is postponed, the questions it already has are not re-checked against matches held at the same time.
 - Usage is logged for every question assigned to a match finished by hand.
 - Sessions are not revoked after a password reset.
 - Judges can read any match's questions through the API.
 
 ## Backlog
-- P0 Phase 2: question bank UI, bulk paste parser, AI fallback, usage log.
-- P0 Phase 3: LiveKit room, WebSocket sync, 6 answer widgets, judge panel, tiebreak questions.
+- P0 Add the LiveKit keys and test video across 3 browsers.
 - P1 Phase 4: celebrations, end-of-match screens, podium, certificates.
 - P2: incremental schedule regeneration, session revocation.

@@ -293,10 +293,10 @@ async def judge_action(room: Room, user: dict, msg: dict):
             raise ValueError("المباراة بدأت بالفعل")
         if not (live["ready"]["a"] and live["ready"]["b"]) and not msg.get("override"):
             raise ValueError("لم يجهز الفريقان بعد")
-        live["phase"] = "running"
-        live["order"] = list((await db.matches.find_one({"id": room.mid}, {"_id": 0, "questions": 1}) or {}).get("questions") or [])
-        if not live["order"]:
+        order = list((await db.matches.find_one({"id": room.mid}, {"_id": 0, "questions": 1}) or {}).get("questions") or [])
+        if not order:
             raise ValueError("لا توجد أسئلة مُسندة لهذه المباراة")
+        live["phase"], live["order"] = "running", order
         await db.matches.update_one({"id": room.mid}, {"$set": {"status": "live", "started_at": now_iso(), "started_by": user["full_name"]}})
         room.m["status"] = "live"
     elif t == "edit":
@@ -335,7 +335,8 @@ async def judge_action(room: Room, user: dict, msg: dict):
         if tm["running"]:
             tm["deadline"] += sec * 1000
         tm["remaining"] = tm.get("remaining", 0) + sec
-        live["locked"] = False
+        if not live["revealed"]:
+            live["locked"] = False
     elif t == "lock":
         pause(live, None)
         live["locked"] = True
@@ -408,8 +409,10 @@ async def school_action(room: Room, side: str, msg: dict):
         return True
     q = await current_question(room)
     if t in ("draft", "submit"):
-        if not q or live["locked"] or live["phase"] != "running":
+        if not q or live["locked"] or live["revealed"] or live["phase"] != "running":
             raise ValueError("انتهى وقت الإجابة")
+        if (live["results"].get(q["id"]) or {}).get(side):
+            raise ValueError("اعتُمدت إجابتكم بالفعل")
         flt = {"match_id": room.mid, "qid": q["id"], "side": side}
         upd = {"updated_at": ms()}
         if t == "draft":

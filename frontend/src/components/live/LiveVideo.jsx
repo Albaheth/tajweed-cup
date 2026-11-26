@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { LiveKitRoom, RoomAudioRenderer, VideoTrack, useTracks, useLocalParticipant } from "@livekit/components-react";
 import { Track } from "livekit-client";
 import { api } from "@/lib/api";
@@ -52,8 +52,10 @@ export function MicEnforcer({ muted }) {
 
 function MicEnforcerInner({ muted }) {
   const { localParticipant } = useLocalParticipant();
+  const was = useRef(false);
   useEffect(() => {
-    if (muted) localParticipant?.setMicrophoneEnabled(false);
+    if (muted) { was.current = true; localParticipant?.setMicrophoneEnabled(false); }
+    else if (was.current) { was.current = false; localParticipant?.setMicrophoneEnabled(true); }
   }, [muted, localParticipant]);
   return null;
 }
