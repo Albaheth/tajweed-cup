@@ -56,7 +56,9 @@ async def purge_demo(body: PurgeIn, _: dict = Depends(super_dep)):
         raise HTTPException(400, "اكتب عبارة التأكيد كما هي")
     await backup("حذف البيانات التجريبية")
     ids = [s["id"] for s in await db.schools.find({"demo": True}, {"_id": 0, "id": 1}).to_list(100)]
-    flt = {"$or": [{"school_a_id": {"$in": ids}}, {"school_b_id": {"$in": ids}}]}
+    real = [s["id"] for s in await db.schools.find({"demo": {"$ne": True}}, {"_id": 0, "id": 1}).to_list(5000)]
+    involves = {"$or": [{"school_a_id": {"$in": ids}}, {"school_b_id": {"$in": ids}}]}
+    flt = {"$and": [involves, {"$or": [{"status": "scheduled"}, {"$and": [{"school_a_id": {"$nin": real}}, {"school_b_id": {"$nin": real}}]}]}]}
     res = {
         "matches": (await db.matches.delete_many(flt)).deleted_count,
         "schools": (await db.schools.delete_many({"id": {"$in": ids}})).deleted_count,

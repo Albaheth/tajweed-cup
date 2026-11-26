@@ -76,7 +76,7 @@
     .btn {
         display: inline-flex; align-items: center; justify-content: center; gap: 8px;
         border: none; cursor: pointer; font-weight: 700; font-size: 15px;
-        border-radius: 14px; padding: 12px 22px; text-decoration: none;
+        border-radius: 14px; padding: 12px 22px; text-decoration: none; white-space: nowrap;
         transition: transform .18s ease, box-shadow .18s ease, opacity .18s ease, background-color .18s ease;
     }
     .btn:hover { transform: translateY(-1px); }

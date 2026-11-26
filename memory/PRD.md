@@ -38,6 +38,30 @@ User choices:
 - JWTs are not revoked after a password reset (7-day expiry).
 - Image URLs carry the token as a query parameter.
 
+## Implemented (2026-11-26) — Fix round + Phase 2
+- Roles: an admin can also judge, and a judge sees only the matches assigned to him. A live-matches board was added; the room button is disabled until phase 3.
+- Hero title sizes fixed, and the greeting phrase was removed from the school dashboard.
+- Scheduling pattern: start date, several weekdays, several times per day, and holidays the schedule skips. Each change is previewed before it is applied.
+- Postponing a round: either shift it together with the rounds after it, or move it alone to a chosen date. Both show a preview first.
+- Judges are assigned per round by default, with a per-match override. Each match has its own room name.
+- Finished matches are protected: they are read-only and are never deleted by generate, append or postpone.
+- Deleting a school now deactivates it and keeps its past results.
+- An automatic backup is taken before each bulk operation, and the super admin can export a JSON backup.
+- Login lockout: 5 wrong attempts lock the account for 10 minutes.
+- The super admin can purge demo data. It keeps finished results against real schools and questions admins added themselves.
+- Question bank: stats and a type chart, filters, a status column, an edit dialog, bulk edit (points, category, delete), and Excel export and import.
+- Bulk paste: a parser for all 6 types plus an AI fallback (gpt-5.6-terra), a preview with green/gold cards and duplicate detection.
+- Linking questions to matches follows the question-use mode and takes simultaneous matches into account. Auto-fill is available, and usage is logged when a match finishes.
+
+## Open review points
+- Restoring from the automatic backups is not built; only listing them and exporting a full JSON exists.
+- Editing a match's teams or time after questions are assigned does not re-check question eligibility.
+- In a partially played round, the scheduling pattern skips the whole round.
+- When a round is postponed, the questions it already has are not re-checked against matches held at the same time.
+- Usage is logged for every question assigned to a match finished by hand.
+- Sessions are not revoked after a password reset.
+- Judges can read any match's questions through the API.
+
 ## Backlog
 - P0 Phase 2: question bank UI, bulk paste parser, AI fallback, usage log.
 - P0 Phase 3: LiveKit room, WebSocket sync, 6 answer widgets, judge panel, tiebreak questions.

@@ -53,6 +53,7 @@ async def ensure_rounds():
             await db.rounds.insert_one({"id": new_id(), "round": r, "scheduled_at": when, "fixed": False, "judges": [], "created_at": now_iso()})
     await db.rounds.delete_many({"round": {"$nin": list(first)}})
     await db.matches.update_many({"room_name": {"$exists": False}}, [{"$set": {"room_name": {"$concat": ["match-", "$id"]}}}])
+    await db.matches.update_many({"judges": {"$size": 0}, "judges_override": {"$ne": True}}, {"$set": {"judges": None}})
 
 
 async def round_info():
@@ -225,7 +226,7 @@ async def round_judges(n: int, body: JudgesIn, _: dict = Depends(admin_dep)):
 @router.put("/matches/{mid}/judges")
 async def match_judges(mid: str, body: JudgesIn, _: dict = Depends(admin_dep)):
     await valid_staff(body.judges or [])
-    await db.matches.update_one({"id": mid}, {"$set": {"judges": body.judges}})
+    await db.matches.update_one({"id": mid}, {"$set": {"judges": body.judges, "judges_override": body.judges is not None}})
     return {"ok": True}
 
 

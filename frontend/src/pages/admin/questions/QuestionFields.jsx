@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { LETTERS, TYPE_LABEL } from "@/lib/fmt";
 import { RichText } from "@/components/RichText";
 import { Icon } from "@/components/Icon";
@@ -18,6 +19,11 @@ export function qIssues(q) {
 }
 
 const Small = ({ label, children }) => <label className="label text-[13px]">{label}{children}</label>;
+
+function AcceptedInput({ q, set, tid }) {
+  const [raw, setRaw] = useState((q.accepted || []).join(" / "));
+  return <Small label="الإجابات المقبولة (افصل بـ /)"><input className="field h-10" value={raw} onChange={(e) => { setRaw(e.target.value); set({ accepted: e.target.value.split("/").map((x) => x.trim()).filter(Boolean) }); }} data-testid={`${tid}-accepted`} /></Small>;
+}
 
 function TypeFields({ q, set, tid }) {
   if (q.type === "mcq") {
@@ -51,7 +57,7 @@ function TypeFields({ q, set, tid }) {
     );
   }
   if (q.type === "fill") {
-    return <Small label="الإجابات المقبولة (افصل بـ /)"><input className="field h-10" value={(q.accepted || []).join(" / ")} onChange={(e) => set({ accepted: e.target.value.split("/").map((x) => x.trim()).filter(Boolean) })} data-testid={`${tid}-accepted`} /></Small>;
+    return <AcceptedInput q={q} set={set} tid={tid} />;
   }
   if (q.type === "match") {
     const pairs = q.pairs || [];

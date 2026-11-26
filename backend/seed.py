@@ -72,7 +72,7 @@ async def migrate():
     if s.get("demo_purged"):
         return
     await db.schools.update_many({"username": {"$in": [u for _, _, u in DEMO_SCHOOLS]}, "demo": {"$exists": False}}, {"$set": {"demo": True}})
-    await db.questions.update_many({"text": {"$in": [x["text"] for x in Q]}, "demo": {"$exists": False}}, {"$set": {"demo": True}})
+    await db.questions.update_many({"text": {"$in": [x["text"] for x in Q]}, "number": {"$lte": len(Q)}, "demo": {"$exists": False}}, {"$set": {"demo": True}})
     await db.news.update_many({"title": {"$in": DEMO_NEWS_TITLES}, "demo": {"$exists": False}}, {"$set": {"demo": True}})
 
 
