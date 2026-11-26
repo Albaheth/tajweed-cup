@@ -7,6 +7,7 @@ import { PageHeader, Stagger } from "@/components/DashLayout";
 import { Icon } from "@/components/Icon";
 import { Tile, AnimatedNumber, StarPattern } from "@/components/Brand";
 import { StandingsTable } from "@/components/StandingsTable";
+import { QuestionAlerts } from "@/components/QuestionAlerts";
 
 const Kpi = ({ label, value, unit, icon, grad, note, i }) => (
   <Stagger i={i} className="card rounded-[24px] px-[22px] py-5">
@@ -23,6 +24,7 @@ export default function Overview() {
   return (
     <>
       <PageHeader kicker="السلام عليكم ورحمة الله" title="لوحة المعلومات" sub={`مرحباً ${user?.full_name || ""} · نظرة عامة على الدوري`} />
+      <QuestionAlerts />
       <div className="grid grid-cols-4 gap-[18px]" data-testid="overview-kpis">
         <Kpi i={0} label="المدارس المشاركة" value={d?.schools} unit="مدرسة" icon="school" grad={GRADS[0]} />
         <Kpi i={1} label="المباريات المنتهية" value={d?.matches_finished} unit={`من ${d?.matches_total ?? 0}`} icon="video" grad={GRADS[1]} note={`${d?.rounds ?? 0} جولات`} />

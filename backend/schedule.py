@@ -70,7 +70,7 @@ async def apply_changes(changes: list):
         if "fixed" in c:
             upd["fixed"] = c["fixed"]
         await db.rounds.update_one({"round": c["round"]}, {"$set": upd})
-        await db.matches.update_many({"round": c["round"], "status": "scheduled"}, {"$set": {"scheduled_at": c["new"]}})
+        await db.matches.update_many({"round": c["round"], "status": "scheduled", "time_override": {"$ne": True}}, {"$set": {"scheduled_at": c["new"]}})
 
 
 async def plan_pattern(round_numbers: Optional[set] = None, after_iso: Optional[str] = None) -> list:
@@ -241,7 +241,7 @@ async def live_matches(user: dict = Depends(staff_dep)):
     rounds = {r["round"]: r for r in await db.rounds.find({}, NO_ID).to_list(1000)}
     schools = {s["id"]: s for s in await db.schools.find({}, SCHOOL_BRIEF).to_list(2000)}
     names = {u["id"]: u["full_name"] for u in await db.users.find({"role": {"$in": list(STAFF_ROLES)}}, {"_id": 0, "id": 1, "full_name": 1}).to_list(500)}
-    matches = await db.matches.find({"status": {"$ne": "finished"}}, {"_id": 0, "answers": 0}).sort("scheduled_at", 1).to_list(500)
+    matches = await db.matches.find({"status": {"$ne": "finished"}}, {"_id": 0, "answers": 0, "live": 0, "log": 0}).sort("scheduled_at", 1).to_list(500)
     out = []
     for m in matches:
         judges = m.get("judges") if m.get("judges") is not None else rounds.get(m["round"], {}).get("judges", [])

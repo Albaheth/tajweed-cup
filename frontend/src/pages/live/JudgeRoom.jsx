@@ -1,0 +1,106 @@
+import { useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { toast } from "sonner";
+import { shortName, fmtDateTime } from "@/lib/fmt";
+import { useMatchSocket } from "@/lib/live";
+import { LiveVideo, VideoTile } from "@/components/live/LiveVideo";
+import { QualityChip, ConnBadge, G, GOLD } from "@/components/live/LiveBits";
+import { Icon } from "@/components/Icon";
+import { Queue, TiebreakCard, CurrentCard, NextPreview, TeamAnswer } from "./JudgeParts";
+
+function Header({ st, send }) {
+  const [a, b] = [st.match.school_a, st.match.school_b];
+  const link = `${window.location.origin}/display/${st.match.id}?key=${st.display.key}`;
+  const finish = () => window.confirm("إنهاء المباراة واعتماد النتيجة نهائياً؟") && send({ t: "finish" });
+  const online = (st.online.a ? 1 : 0) + (st.online.b ? 1 : 0) + st.online.judges.length;
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <div>
+        <div className="text-sm text-[#8A6216] font-semibold flex items-center gap-2"><Link to="/admin/live" className="no-underline text-[#8A6216]" data-testid="back-to-board">← المباريات</Link> · لوحة التحكيم · الجولة {st.match.round}</div>
+        <h1 className="text-[32px] font-extrabold m-0 leading-tight" data-testid="judge-title">{shortName(a?.name)} ضد {shortName(b?.name)}</h1>
+      </div>
+      <div className="flex items-center gap-3.5 text-white rounded-[20px] px-[22px] py-2.5 shadow-[0_16px_34px_rgba(11,94,69,0.25)]" style={{ background: "linear-gradient(135deg, #08402F, #0B5E45 50%, #16A37A)" }} data-testid="judge-score">
+        <span className="font-bold">{shortName(a?.name)}</span><span className="text-[30px] font-extrabold">{st.score.a}</span><span className="text-[#F0CF7A]">—</span><span className="text-[30px] font-extrabold">{st.score.b}</span><span className="font-bold">{shortName(b?.name)}</span>
+      </div>
+      <div className="flex gap-2.5 items-center">
+        <span className="flex items-center gap-2 bg-[#FDECEC] text-[#B42318] rounded-full px-3.5 py-2 text-[13px] font-bold" title={st.online.judges.join("، ")} data-testid="online-count"><span className="w-2 h-2 rounded-full bg-[#E5484D]" />{st.phase === "running" ? "مباشر" : st.phase === "lobby" ? "قاعة الانتظار" : "انتهت"} · {online} متصلون</span>
+        <button type="button" className="btn btn-white text-sm" onClick={() => send({ t: "display", enabled: !st.display.enabled })} data-testid="display-toggle-button"><Icon name="eye" size={16} />شاشة العرض: {st.display.enabled ? "مفعّلة" : "معطّلة"}</button>
+        {st.display.enabled && <button type="button" className="btn btn-soft text-sm" onClick={() => { navigator.clipboard?.writeText(link); toast.success("نُسخ رابط شاشة العرض"); }} data-testid="copy-display-link">نسخ الرابط</button>}
+        {st.phase === "running" && <button type="button" className="btn btn-gold text-sm" onClick={finish} data-testid="finish-match-button">إنهاء المباراة</button>}
+      </div>
+    </div>
+  );
+}
+
+function JudgeLobby({ st, send }) {
+  const both = st.ready.a && st.ready.b;
+  const row = (side) => (
+    <div key={side} className="flex items-center justify-between bg-[#F7F9F8] rounded-2xl px-4 py-3.5" data-testid={`judge-lobby-${side}`}>
+      <span className="font-bold">{st.match[`school_${side}`]?.name}</span>
+      <span className="flex gap-1.5">
+        <span className={`chip ${st.online[side] ? "chip-mint" : "chip-gray"}`}>{st.online[side] ? "متصل" : "غير متصل"}</span>
+        {st.online[side] && <QualityChip rtt={st.quality?.[side]} />}
+        <span className={`chip ${st.ready[side] ? "chip-mint" : "chip-gold"}`} data-testid={`judge-ready-${side}`}>{st.ready[side] ? "جاهز" : "غير جاهز"}</span>
+      </span>
+    </div>
+  );
+  return (
+    <div className="card rounded-[28px] p-6 flex flex-col gap-3 max-w-[820px]" data-testid="judge-lobby">
+      <div className="text-xl font-extrabold">قاعة الانتظار · {fmtDateTime(st.match.scheduled_at)}</div>
+      {row("a")}{row("b")}
+      <div className="text-sm text-[#5B6660]">أسئلة المباراة: {st.total} · المحكّمون المتصلون: {st.online.judges.join("، ") || "—"}</div>
+      <div className="flex gap-3 mt-2">
+        <button type="button" className="btn btn-primary" disabled={!both} onClick={() => send({ t: "start" })} data-testid="start-match-button"><Icon name="video" size={18} />بدء المباراة</button>
+        {!both && <button type="button" className="btn btn-soft" onClick={() => window.confirm("بدء المباراة رغم عدم جاهزية الفريقين؟") && send({ t: "start", override: true })} data-testid="start-override-button">بدء بتجاوز يدوي</button>}
+      </div>
+    </div>
+  );
+}
+
+function Running({ st, send }) {
+  return (
+    <div className="flex gap-5 items-start">
+      <aside className="w-[280px] flex flex-col gap-4 shrink-0"><Queue st={st} /><TiebreakCard st={st} send={send} /></aside>
+      <section className="flex-1 min-w-0 flex flex-col gap-[18px]"><CurrentCard st={st} send={send} /><NextPreview st={st} send={send} /></section>
+      <section className="w-[400px] flex flex-col gap-4 shrink-0">
+        <div className="grid grid-cols-3 gap-2 h-[96px]">
+          <div className="rounded-2xl p-[3px]" style={{ background: G }}><VideoTile match={(id) => id === "school-a"} small pair={false} offline={!st.online.a} testId="judge-video-a" /></div>
+          <div className="rounded-2xl p-[3px]" style={{ background: GOLD }}><VideoTile match={(id) => id.startsWith("judge-")} small pair={false} testId="judge-video-self" /></div>
+          <div className="rounded-2xl p-[3px]" style={{ background: GOLD }}><VideoTile match={(id) => id === "school-b"} small pair={false} offline={!st.online.b} testId="judge-video-b" /></div>
+        </div>
+        <div className="font-bold text-[17px]">إجابات الفرق · مباشرة</div>
+        <TeamAnswer st={st} side="a" send={send} />
+        <TeamAnswer st={st} side="b" send={send} />
+      </section>
+    </div>
+  );
+}
+
+export default function JudgeRoom() {
+  const { mid } = useParams();
+  const [banner, setBanner] = useState(null);
+  const { state: st, conn, denied, send } = useMatchSocket(mid, {
+    onError: (t) => toast.error(t),
+    onAlert: (m) => { setBanner(m); m.level === "error" ? toast.error(m.text, { duration: 8000 }) : toast.info(m.text); },
+  });
+  if (denied) return <div dir="rtl" className="min-h-screen grid place-items-center text-xl font-bold" data-testid="room-denied">{denied}</div>;
+  if (!st) return <div dir="rtl" className="min-h-screen grid place-items-center text-[#5B6660]">جارٍ الاتصال بالغرفة…</div>;
+  const paused = st.phase === "running" && !st.timer.running && st.pause_reason;
+  return (
+    <LiveVideo mid={mid}>
+      <div dir="rtl" className="min-h-screen min-w-[1280px] bg-[#F4F7F5] px-7 py-6 flex flex-col gap-5" data-testid="judge-room">
+        <Header st={st} send={send} />
+        {paused && <div className="rounded-2xl bg-[#FDECEC] text-[#B42318] font-bold px-5 py-3 flex justify-between items-center" data-testid="judge-alert">{st.pause_reason}{banner?.level === "info" ? ` · ${banner.text}` : ""}<button type="button" className="btn btn-primary text-sm py-2" onClick={() => send({ t: "resume" })} data-testid="alert-resume-button">استئناف المؤقت</button></div>}
+        {st.phase === "lobby" && <JudgeLobby st={st} send={send} />}
+        {st.phase === "running" && <Running st={st} send={send} />}
+        {st.phase === "finished" && (
+          <div className="card rounded-[28px] p-8 flex items-center justify-between" data-testid="judge-finished">
+            <div className="text-2xl font-extrabold">انتهت المباراة · {st.score.a} — {st.score.b}</div>
+            <Link to={`/admin/matches/${mid}/log`} className="btn btn-primary no-underline" data-testid="open-log-button">سجل المباراة</Link>
+          </div>
+        )}
+      </div>
+      <ConnBadge conn={conn} />
+    </LiveVideo>
+  );
+}

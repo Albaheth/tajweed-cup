@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { fmtDateTime, shortName, GRADS } from "@/lib/fmt";
@@ -10,6 +11,7 @@ const STATUS = { live: ["مباشر الآن", "chip-red"], scheduled: ["مجد�
 
 const LiveCard = ({ m, i }) => {
   const [label, cls] = STATUS[m.status] || [m.status, "chip-gray"];
+  const nav = useNavigate();
   return (
     <Stagger i={i} className="card rounded-[24px] p-5 flex flex-col gap-3">
       <div className="flex justify-between items-center" data-testid={`live-match-${m.id}`}>
@@ -24,7 +26,7 @@ const LiveCard = ({ m, i }) => {
       <div className="text-xs text-[#5B6660] flex items-center gap-1.5"><Icon name="scale" size={14} />{m.effective_judges.length ? m.effective_judges.map((j) => j.name).join("، ") : "لم يُسند محكّمون"}{m.judges_inherited && m.effective_judges.length > 0 && " · من الجولة"}</div>
       <div className="flex items-center justify-between">
         <span className="text-xs text-[#8A938E]" dir="ltr">{m.room_name}</span>
-        <button type="button" className="btn btn-primary py-2 px-4 text-sm" disabled title="تُفعَّل في المرحلة 3" data-testid={`enter-room-${m.id}`}>{m.can_enter ? "دخول الغرفة" : "غير مُسند إليك"}</button>
+        <button type="button" className="btn btn-primary py-2 px-4 text-sm" disabled={!m.can_enter} onClick={() => nav(`/judge/${m.id}`)} data-testid={`enter-room-${m.id}`}>{m.can_enter ? "دخول الغرفة" : "غير مُسند إليك"}</button>
       </div>
     </Stagger>
   );
@@ -38,7 +40,6 @@ export default function LiveBoard() {
   return (
     <>
       <PageHeader title="المباريات المباشرة الآن" sub={user.role === "judge" ? "المباريات المُسندة إليك للتحكيم" : "كل المباريات الجارية والقادمة مع حالة كل منها · لكل مباراة غرفة مستقلة"} />
-      <div className="rounded-2xl bg-[#FBF1DA] text-[#6B5320] text-sm px-4 py-3">غرف البث المباشر ولوحة التحكيم تُفعَّل في المرحلة 3.</div>
       <h2 className="text-xl font-extrabold m-0">جارية الآن · {live.length}</h2>
       {live.length ? <div className="grid grid-cols-3 gap-4">{live.map((m, i) => <LiveCard key={m.id} m={m} i={i} />)}</div> : <div className="card p-6 text-[#5B6660] text-center" data-testid="no-live-matches">لا توجد مباريات جارية الآن</div>}
       <h2 className="text-xl font-extrabold m-0">القادمة · {upcoming.length}</h2>

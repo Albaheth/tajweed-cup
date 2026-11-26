@@ -1,0 +1,116 @@
+import { RichText } from "@/components/RichText";
+import { TYPE_LABEL, initial } from "@/lib/fmt";
+import { useCountdown, STATUS_LABEL, VERDICT_LABEL } from "@/lib/live";
+import { VideoTile, MediaToggles, MicEnforcer } from "@/components/live/LiveVideo";
+import { AnswerWidget, AnswerText } from "@/components/live/AnswerWidget";
+import { TopBar, TimerRing, Celebration, PauseBanner, G, GOLD } from "@/components/live/LiveBits";
+
+const pts = (p) => (p === 1 ? "نقطة واحدة" : p === 2 ? "نقطتان" : `${p} نقاط`);
+
+function chipFor(st, side) {
+  const r = st.results?.[side];
+  if (r) return r.points ? [`${VERDICT_LABEL[r.verdict]} +${r.points}`, "#E3F4EC", "#0B5E45"] : ["لعل الخير في القادم", "#F1F4F2", "#2B332F"];
+  const s = st.status?.[side] || "waiting";
+  if (s === "submitted") return ["تم الاختيار", "#E3F4EC", "#0B5E45"];
+  if (s === "typing") return ["يفكّر الآن…", "#FBF1DA", "#6B5320"];
+  return [STATUS_LABEL[s] || "بانتظار السؤال", "#F1F4F2", "#2B332F"];
+}
+
+function TeamCol({ st, side, self }) {
+  const school = st.match[`school_${side}`];
+  const cel = st.celebrate && st.celebrate.side === side && !st.celebrate.final;
+  const [label, bg, fg] = st.question ? chipFor(st, side) : ["بانتظار السؤال", "#F1F4F2", "#2B332F"];
+  const frame = cel ? "linear-gradient(135deg, #F0CF7A, #16A37A)" : side === "a" ? G : GOLD;
+  return (
+    <div className="w-[330px] flex flex-col gap-3.5 shrink-0" data-testid={`team-col-${side}`}>
+      <div className="h-[500px] rounded-[30px] p-1 transition-shadow" style={{ background: frame, boxShadow: cel ? "0 0 0 8px rgba(240,207,122,0.35), 0 0 60px rgba(240,207,122,0.6)" : "none" }}>
+        <VideoTile match={(id) => id === `school-${side}`} offline={!st.online[side]} testId={`video-${side}`}>
+          {self && <MediaToggles muted={st.muted[side]} />}
+          {!self && st.muted[side] && <span className="absolute top-3.5 right-3.5 text-xs text-white bg-[#E5484D] px-2.5 py-1 rounded-full">مكتوم</span>}
+          <div className="absolute bottom-3 inset-x-3 p-2.5 bg-white/95 rounded-[18px] flex items-center gap-2.5">
+            <span className="w-10 h-10 rounded-xl grid place-items-center font-extrabold text-lg" style={{ background: side === "a" ? G : GOLD, color: side === "a" ? "#fff" : "#101412" }}>{initial(school?.name)}</span>
+            <span><span className="block font-bold">{school?.name}</span><span className="text-xs text-[#5B6660]">{school?.governorate}</span></span>
+          </div>
+        </VideoTile>
+      </div>
+      <div className="bg-white rounded-[20px] px-4 py-3.5 shadow-[0_10px_26px_rgba(16,40,30,0.06)]">
+        <div className="flex justify-between items-center"><span className="text-sm text-[#5B6660]">حالة الإجابة</span><span className="text-[13px] font-bold px-3 py-1 rounded-full" style={{ background: bg, color: fg }} data-testid={`status-${side}`}>{label}</span></div>
+        <div className="text-sm text-[#2B332F] mt-1.5">{(school?.students || []).map((s) => s.name).filter(Boolean).join(" · ") || "—"}</div>
+      </div>
+    </div>
+  );
+}
+
+function QuestionCard({ st, role, value, onChange, onSubmit }) {
+  const left = useCountdown(st);
+  const q = st.question;
+  if (!q) return (
+    <div className="w-full bg-white rounded-[32px] shadow-[0_30px_70px_rgba(16,40,30,0.12)] px-8 py-16 text-center" data-testid="waiting-question">
+      <div className="text-3xl font-extrabold">بسم الله نبدأ</div>
+      <div className="text-[#5B6660] mt-2">بانتظار عرض السؤال الأول من لجنة التحكيم</div>
+    </div>
+  );
+  const isTeam = role === "a" || role === "b";
+  const disabled = !isTeam || st.locked || st.phase !== "running";
+  const other = isTeam ? st.other : undefined;
+  return (
+    <div className="w-full bg-white rounded-[32px] shadow-[0_30px_70px_rgba(16,40,30,0.12)] px-8 py-7" data-testid="question-card">
+      <div className="flex items-center justify-between">
+        <div className="flex gap-2">
+          <span className="flex items-center gap-2 bg-[#F2FAF6] text-[#0B5E45] font-bold text-sm py-1.5 pl-3.5 pr-1.5 rounded-full"><span className="w-[26px] h-[26px] rounded-[9px] grid place-items-center" style={{ background: G }}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.4"><path d="M4 6h16M4 12h16M4 18h10" /></svg></span>{TYPE_LABEL[q.type]}</span>
+          <span className="bg-[#FBF1DA] text-[#6B5320] font-bold text-sm px-3.5 py-1.5 rounded-full">{pts(q.points)}</span>
+        </div>
+        <TimerRing left={left} total={q.time} />
+      </div>
+      <RichText as="div" text={q.text} className="text-[32px] font-bold leading-[1.55] mt-[18px] mb-6" data-testid="question-text" />
+      {role === "display" ? (
+        st.revealed && st.answers ? (
+          <div className="grid grid-cols-2 gap-3">
+            {["a", "b"].map((s) => <div key={s} className="bg-[#F7F9F8] rounded-2xl p-3 text-lg"><b>{st.match[`school_${s}`]?.name}:</b> <AnswerText q={q} value={st.answers[s]} /></div>)}
+          </div>
+        ) : <AnswerWidget q={{ ...q, answer: st.revealed ? q.answer : undefined }} value={undefined} disabled />
+      ) : (
+        <AnswerWidget q={q} value={value} onChange={onChange} disabled={disabled} other={other} />
+      )}
+      {isTeam && !st.revealed && q.type !== "oral" && (
+        <div className="flex items-center justify-between mt-[22px]">
+          <span className="text-[15px] text-[#5B6660]">{st.locked ? "أُغلقت الإجابات" : st.status?.[role] === "submitted" ? "أُرسلت إجابتكم · يمكنكم تعديلها حتى انتهاء الوقت" : "يمكنكم تغيير الاختيار حتى انتهاء الوقت"}</span>
+          <button type="button" className="btn btn-primary text-lg px-10 py-3.5" disabled={disabled} onClick={onSubmit} data-testid="submit-answer-button">تأكيد الإجابة</button>
+        </div>
+      )}
+      {st.revealed && q.explanation && <div className="mt-5 bg-[#FBF1DA] rounded-[18px] px-4 py-3 text-base leading-8"><b>الإيضاح:</b> <RichText text={q.explanation} /></div>}
+    </div>
+  );
+}
+
+export function RoomStage({ st, role, value, onChange, onSubmit }) {
+  const you = role === "a" || role === "b" ? st.match[`school_${role}`]?.name : null;
+  return (
+    <div dir="rtl" className="min-h-screen min-w-[1280px] relative overflow-hidden bg-[#F4F7F5]" data-testid="room-stage">
+      <div aria-hidden="true" className="absolute -top-[260px] left-[360px] w-[720px] h-[720px] rounded-full" style={{ background: "radial-gradient(circle, rgba(22,163,122,0.18), rgba(22,163,122,0) 70%)" }} />
+      <div aria-hidden="true" className="absolute -bottom-[260px] right-[300px] w-[640px] h-[640px] rounded-full" style={{ background: "radial-gradient(circle, rgba(240,207,122,0.3), rgba(240,207,122,0) 70%)" }} />
+      {(role === "a" || role === "b") && <MicEnforcer muted={st.muted[role]} />}
+      <TopBar st={st} you={you} />
+      <PauseBanner st={st} />
+      <div className="relative flex gap-6 px-6 pt-[22px] pb-8">
+        <TeamCol st={st} side="a" self={role === "a"} />
+        <div className="flex-1 min-w-0 flex flex-col items-center gap-3.5">
+          <div className="w-[230px] h-[116px] rounded-[22px] p-[3px] shadow-[0_14px_30px_rgba(201,150,46,0.25)]" style={{ background: GOLD }}>
+            <VideoTile match={(id) => id.startsWith("judge-")} small pair={false} testId="video-judge">
+              <span className="absolute bottom-2 right-2.5 text-xs font-semibold text-[#101412] bg-[#F0CF7A] px-2.5 py-0.5 rounded-full">لجنة التحكيم</span>
+            </VideoTile>
+          </div>
+          <QuestionCard st={st} role={role} value={value} onChange={onChange} onSubmit={onSubmit} />
+          <div className="flex gap-2" data-testid="question-dots">
+            {(st.dots || []).map((d, i) => (
+              <span key={i} className="w-[34px] h-[34px] rounded-[11px] inline-flex items-center justify-center text-sm font-bold"
+                style={d === "done" ? { background: G, color: "#fff" } : d === "now" ? { background: GOLD, color: "#101412", boxShadow: "0 8px 18px rgba(201,150,46,0.35)" } : { background: "#fff", color: "#5B6660", boxShadow: "0 4px 12px rgba(16,40,30,0.06)" }}>{i + 1}</span>
+            ))}
+          </div>
+        </div>
+        <TeamCol st={st} side="b" self={role === "b"} />
+      </div>
+      <Celebration cel={st.celebrate} />
+    </div>
+  );
+}

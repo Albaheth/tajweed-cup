@@ -370,3 +370,139 @@ async def record_usage(m: dict):
     entry = {"round": m["round"], "match_id": m["id"], "school_a_id": m["school_a_id"], "school_b_id": m["school_b_id"], "label": label, "at": now_iso()}
     ids = (m.get("questions") or []) + (m.get("tiebreak_questions") or [])
     await db.questions.update_many({"id": {"$in": ids}, "usage.match_id": {"$ne": m["id"]}}, {"$push": {"usage": entry}})
+
+
+# ---------- automatic re-check ----------
+MIX_ORDER = ["mcq", "tf", "fill", "match", "essay", "oral"]
+
+
+def type_mix(n: int) -> dict:
+    mix = {t: 0 for t in MIX_ORDER}
+    for i in range(n):
+        mix[MIX_ORDER[i % len(MIX_ORDER)]] += 1
+    return mix
+
+
+async def conflict_list() -> list:
+    mode = (await get_settings())["question_mode"]
+    names = await school_names()
+    open_ms = await db.matches.find({"status": {"$ne": "finished"}}, {"_id": 0, "live": 0, "log": 0}).sort("scheduled_at", 1).to_list(5000)
+    ids = {q for m in open_ms for q in m.get("questions") or []}
+    qs = {q["id"]: q for q in await db.questions.find({"id": {"$in": list(ids)}}, {"_id": 0, "norm": 0}).to_list(10000)}
+    out = []
+    for m in [x for x in open_ms if x["status"] == "scheduled"]:
+        pair = {m["school_a_id"], m["school_b_id"]}
+        label = f"ج{m['round']} · {short(names.get(m['school_a_id']))} × {short(names.get(m['school_b_id']))}"
+        for qid in m.get("questions") or []:
+            q = qs.get(qid)
+            if not q or q.get("deleted"):
+                out.append({"match_id": m["id"], "label": label, "question_id": qid, "number": None, "text": "سؤال محذوف", "type": None, "reason": "السؤال محذوف من البنك"})
+                continue
+            reason = None
+            for o in open_ms:
+                if o["id"] == m["id"] or qid not in (o.get("questions") or []):
+                    continue
+                same_round = mode == "unified_round" and o["round"] == m["round"]
+                if o["scheduled_at"] == m["scheduled_at"] and not same_round:
+                    reason = "السؤال نفسه في مباراتين متزامنتين"
+                    break
+                if mode == "no_repeat_school" and {o["school_a_id"], o["school_b_id"]} & pair and o["scheduled_at"] < m["scheduled_at"]:
+                    reason = "مُسند لمباراة سابقة لإحدى المدرستين"
+                    break
+                if mode == "once_league" and o["scheduled_at"] < m["scheduled_at"]:
+                    reason = "مُسند لمباراة أخرى في الدوري"
+                    break
+            usage = q.get("usage") or []
+            if not reason and mode == "no_repeat_school":
+                seen = [names.get(s) for u in usage for s in (u.get("school_a_id"), u.get("school_b_id")) if s in pair]
+                if seen:
+                    reason = f"سبق أن رأته {short(seen[0])}"
+            if not reason and mode == "once_league" and usage:
+                reason = "استُخدم سابقاً في الدوري"
+            if not reason and mode == "unified_round" and any(u["round"] != m["round"] for u in usage):
+                reason = "مستخدم في جولة أخرى"
+            if reason:
+                out.append({"match_id": m["id"], "label": label, "scheduled_at": m["scheduled_at"], "question_id": qid, "number": q["number"],
+                            "text": q["text"], "type": q["type"], "reason": reason})
+    return out
+
+
+async def forecast() -> dict:
+    s = await get_settings()
+    mode, mix = s["question_mode"], type_mix(s["questions_per_match"])
+    sched = await db.matches.find({"status": "scheduled"}, {"_id": 0, "id": 1, "round": 1, "scheduled_at": 1, "school_a_id": 1, "school_b_id": 1, "questions": 1}).to_list(5000)
+    bank = await db.questions.find({"deleted": {"$ne": True}}, {"_id": 0, "id": 1, "type": 1, "usage": 1}).to_list(10000)
+    busy = {q for m in await db.matches.find({"status": {"$ne": "finished"}}, {"_id": 0, "questions": 1}).to_list(5000) for q in m.get("questions") or []}
+    free = {t: sum(1 for q in bank if q["type"] == t and not q.get("usage") and q["id"] not in busy) for t in MIX_ORDER}
+    qtype = {q["id"]: q["type"] for q in bank}
+    need = {t: 0 for t in MIX_ORDER}
+    if mode == "unified_round":
+        rounds = {}
+        for m in sched:
+            rounds.setdefault(m["round"], set()).update(m.get("questions") or [])
+        for have in rounds.values():
+            for t in MIX_ORDER:
+                need[t] += max(0, mix[t] - sum(1 for q in have if qtype.get(q) == t))
+        missing = {t: max(0, need[t] - free[t]) for t in MIX_ORDER}
+    elif mode == "once_league":
+        for m in sched:
+            for t in MIX_ORDER:
+                need[t] += max(0, mix[t] - sum(1 for q in m.get("questions") or [] if qtype.get(q) == t))
+        missing = {t: max(0, need[t] - free[t]) for t in MIX_ORDER}
+    else:
+        per_school, slots = {}, {}
+        for m in sched:
+            for sid in (m["school_a_id"], m["school_b_id"]):
+                per_school[sid] = per_school.get(sid, 0) + 1
+            slots[m["scheduled_at"]] = slots.get(m["scheduled_at"], 0) + 1
+        missing = {}
+        for t in MIX_ORDER:
+            worst = 0
+            for sid, k in per_school.items():
+                unseen = sum(1 for q in bank if q["type"] == t and not any(sid in (u.get("school_a_id"), u.get("school_b_id")) for u in q.get("usage") or []))
+                worst = max(worst, k * mix[t] - unseen)
+            total_t = sum(1 for q in bank if q["type"] == t)
+            worst = max([worst] + [n * mix[t] - total_t for n in slots.values()])
+            need[t] = max([k * mix[t] for k in per_school.values()] + [0])
+            missing[t] = max(0, worst)
+    return {"mode": mode, "mix": mix, "need": need, "free": free, "missing": missing, "total_missing": sum(missing.values()),
+            "upcoming_matches": len(sched)}
+
+
+@router.get("/questions/health")
+async def questions_health(_: dict = Depends(admin_dep)):
+    return {"conflicts": await conflict_list(), "forecast": await forecast()}
+
+
+@router.post("/questions/conflicts/fix")
+async def fix_conflicts(_: dict = Depends(admin_dep)):
+    conflicts = await conflict_list()
+    if not conflicts:
+        return {"fixed": 0, "left": 0}
+    await backup("استبدال تلقائي لأسئلة متعارضة")
+    mode = (await get_settings())["question_mode"]
+    busy = {q for m in await db.matches.find({"status": {"$ne": "finished"}}, {"_id": 0, "questions": 1, "tiebreak_questions": 1}).to_list(5000)
+            for q in (m.get("questions") or []) + (m.get("tiebreak_questions") or [])}
+    pool = await db.questions.find({"deleted": {"$ne": True}, "usage.0": {"$exists": False}, "id": {"$nin": list(busy)}}, {"_id": 0, "id": 1, "type": 1}).to_list(10000)
+    random.shuffle(pool)
+    fixed, left, done = 0, 0, set()
+    for c in conflicts:
+        if (c["match_id"], c["question_id"]) in done:
+            continue
+        m = await db.matches.find_one({"id": c["match_id"]}, NO_ID)
+        if not m or c["question_id"] not in (m.get("questions") or []):
+            continue
+        rep = next((p for p in pool if p["type"] == c["type"]), None) or (next(iter(pool), None) if c["type"] is None else None)
+        if not rep:
+            left += 1
+            continue
+        pool.remove(rep)
+        targets = [m]
+        if mode == "unified_round":
+            targets = await db.matches.find({"round": m["round"], "status": "scheduled", "questions": c["question_id"]}, NO_ID).to_list(100)
+        for t in targets:
+            qs = [rep["id"] if x == c["question_id"] else x for x in t["questions"]]
+            await db.matches.update_one({"id": t["id"]}, {"$set": {"questions": qs}})
+            done.add((t["id"], c["question_id"]))
+        fixed += 1
+    return {"fixed": fixed, "left": left, "remaining": len(await conflict_list())}

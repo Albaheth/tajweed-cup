@@ -182,7 +182,7 @@ async def compute_standings() -> list:
 async def rounds_view() -> list:
     schools = {x["id"]: x for x in await db.schools.find({}, SCHOOL_BRIEF).to_list(2000)}
     rdocs = {r["round"]: r for r in await db.rounds.find({}, NO_ID).to_list(1000)}
-    matches = await db.matches.find({}, {"_id": 0, "answers": 0}).sort([("round", 1), ("scheduled_at", 1)]).to_list(5000)
+    matches = await db.matches.find({}, {"_id": 0, "answers": 0, "live": 0, "log": 0}).sort([("round", 1), ("scheduled_at", 1)]).to_list(5000)
     by_round = {}
     for m in matches:
         m["school_a"] = schools.get(m["school_a_id"])

@@ -21,6 +21,7 @@ from seed import ensure_super_admin, seed_demo, migrate
 from schedule import router as schedule_router, ensure_rounds
 from questions import router as questions_router, record_usage
 from admin_tools import router as admin_tools_router
+from live import router as live_router, ticker
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
@@ -457,6 +458,7 @@ class MatchIn(BaseModel):
     status: str = "scheduled"
     score_a: float = 0
     score_b: float = 0
+    follow_round: bool = False
 
 
 @api.get("/league/settings")
@@ -507,8 +509,14 @@ async def update_match(mid: str, body: MatchIn, _: dict = Depends(admin_dep)):
         when = local_to_utc_iso(body.date, body.time)
     except ValueError:
         raise HTTPException(400, "التاريخ أو الوقت غير صحيح")
+    rd = await db.rounds.find_one({"round": body.round}, NO_ID)
+    override = False
+    if body.follow_round and rd:
+        when = rd["scheduled_at"]
+    elif rd:
+        override = when != rd["scheduled_at"]
     upd = {"round": body.round, "school_a_id": body.school_a_id, "school_b_id": body.school_b_id, "scheduled_at": when, "status": body.status,
-           "score_a": body.score_a, "score_b": body.score_b}
+           "score_a": body.score_a, "score_b": body.score_b, "time_override": override}
     if body.status == "finished":
         upd["winner_id"] = body.school_a_id if body.score_a > body.score_b else body.school_b_id
         upd["finished_at"] = now_iso()
@@ -639,12 +647,14 @@ app.include_router(api)
 app.include_router(schedule_router)
 app.include_router(questions_router)
 app.include_router(admin_tools_router)
+app.include_router(live_router)
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","), allow_methods=["*"], allow_headers=["*"])
 
 
 @app.on_event("startup")
 async def startup():
     app.state.index_task = asyncio.create_task(ensure_indexes())
+    app.state.ticker = asyncio.create_task(ticker())
     await ensure_super_admin()
     await seed_demo()
     await migrate()
@@ -658,6 +668,7 @@ async def startup():
 @app.on_event("shutdown")
 async def shutdown_db_client():
     app.state.index_task.cancel()
+    app.state.ticker.cancel()
     with suppress(asyncio.CancelledError):
         await app.state.index_task
     client.close()

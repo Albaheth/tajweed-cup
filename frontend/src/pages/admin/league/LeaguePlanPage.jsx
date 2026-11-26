@@ -10,6 +10,7 @@ import { Tile } from "@/components/Brand";
 import { SchoolCard, AddSchoolCard, useSchoolEditor } from "../Schools";
 import { SchedulePattern, GenerateModal, PostponeModal, RoundJudgesModal } from "./ScheduleTools";
 import { MatchModal } from "./MatchModal";
+import { QuestionAlerts } from "@/components/QuestionAlerts";
 import { useStaff } from "./JudgesPicker";
 import { SettingsGrid, useSettingsSave } from "./SettingsGrid";
 
@@ -47,6 +48,7 @@ export default function LeaguePlanPage() {
     <>
       <PageHeader title="خطة الدوري والمدارس" sub="دوري نقاط: تلتقي كل مدرسة بجميع المدارس، ولكل مدرسة مركز في الترتيب النهائي"
         actions={<button type="button" className="btn btn-primary" onClick={() => save(s)} disabled={!s} data-testid="save-settings-button">حفظ الإعدادات</button>} />
+      <QuestionAlerts />
       {s && <SettingsGrid s={s} set={(k, v) => setS({ ...s, [k]: v })} modes={QUESTION_MODES} />}
       {settings?.schedule && <SchedulePattern key={JSON.stringify(settings.schedule)} initial={settings.schedule} />}
       <section>

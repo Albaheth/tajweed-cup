@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { api, errMsg } from "@/lib/api";
 import { localParts, TYPE_LABEL } from "@/lib/fmt";
@@ -41,7 +42,7 @@ export function MatchModal({ match, schools, onClose }) {
   const [judges, setJudges] = useState([]);
   useEffect(() => {
     if (match) {
-      setF({ round: match.round, school_a_id: match.school_a_id, school_b_id: match.school_b_id, ...localParts(match.scheduled_at), status: match.status, score_a: match.score_a, score_b: match.score_b });
+      setF({ round: match.round, school_a_id: match.school_a_id, school_b_id: match.school_b_id, ...localParts(match.scheduled_at), status: match.status, score_a: match.score_a, score_b: match.score_b, follow_round: false });
       setInherit(match.judges == null);
       setJudges(match.judges || []);
     }
@@ -80,6 +81,13 @@ export function MatchModal({ match, schools, onClose }) {
           </>
         )}
       </div>
+      {!locked && (
+        <label className="flex items-center gap-2 text-sm" data-testid="match-time-mode">
+          <input type="checkbox" checked={f.follow_round} onChange={(e) => set("follow_round", e.target.checked)} data-testid="match-follow-round" />
+          {match.time_override ? "لهذه المباراة موعد خاص · أعِدها إلى موعد الجولة" : "تتبع موعد الجولة · غيّر التاريخ أو الوقت لتحديد موعد خاص لهذه المباراة وحدها"}
+        </label>
+      )}
+      {match.status !== "scheduled" && <Link to={`/admin/matches/${match.id}/log`} className="btn btn-soft self-start no-underline text-sm" data-testid="match-log-link">سجل المباراة</Link>}
       <div className="flex flex-col gap-2 border-t border-[#F0F3F1] pt-4">
         <label className="flex items-center gap-2 font-bold text-sm"><input type="checkbox" checked={inherit} onChange={(e) => setInherit(e.target.checked)} data-testid="match-judges-inherit" />محكّمو الجولة (افتراضي)</label>
         {!inherit && <JudgesPicker value={judges} onChange={setJudges} testId="match-judges" />}

@@ -1,0 +1,143 @@
+import { useEffect, useState } from "react";
+import { RichText } from "@/components/RichText";
+import { TYPE_LABEL, initial } from "@/lib/fmt";
+import { useCountdown, fmtClock, STATUS_LABEL, VERDICT_LABEL } from "@/lib/live";
+import { AnswerText } from "@/components/live/AnswerWidget";
+import { QualityChip, G, GOLD } from "@/components/live/LiveBits";
+import { Icon } from "@/components/Icon";
+
+const AUTO = { correct: "التصحيح الآلي: صحيحة", wrong: "التصحيح الآلي: خاطئة" };
+
+export function Queue({ st }) {
+  return (
+    <div className="bg-white rounded-[26px] p-[18px] shadow-[0_12px_32px_rgba(16,40,30,0.07)]" data-testid="judge-queue">
+      <div className="font-bold text-[17px] mb-2.5">أسئلة المباراة</div>
+      {st.queue.map((q, i) => {
+        const s = st.dots[i];
+        return (
+          <div key={q.id} className={`flex items-center gap-2.5 px-2.5 py-2 rounded-[14px] ${s === "now" ? "bg-[#F2FAF6]" : ""}`}>
+            <span className="w-[30px] h-[30px] rounded-[10px] grid place-items-center text-[13px] font-extrabold shrink-0" style={s === "done" ? { background: G, color: "#fff" } : s === "now" ? { background: GOLD } : { background: "#F1F4F2" }}>{i + 1}</span>
+            <span className="flex-1 min-w-0"><RichText text={q.text} className="block text-sm font-semibold truncate" /><span className="text-xs text-[#5B6660]">{TYPE_LABEL[q.type]}{q.tiebreak ? " · ترجيحي" : ""}{s === "now" ? " · الحالي" : i === st.idx + 1 ? " · التالي" : ""}</span></span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function TiebreakCard({ st, send }) {
+  const tie = st.score.a === st.score.b;
+  return (
+    <div className="rounded-[26px] px-5 py-[18px]" style={{ background: "linear-gradient(160deg, #FFF8E6, #FBF1DA)" }} data-testid="tiebreak-card">
+      <div className="flex items-center gap-2.5"><span className="w-[38px] h-[38px] rounded-xl grid place-items-center" style={{ background: GOLD }}><Icon name="scale" size={20} /></span><span className="font-bold text-[17px]">عند التعادل</span></div>
+      <div className="text-sm text-[#3A3A3A] mt-2 leading-relaxed">استدعِ سؤالاً ترجيحياً من غير المستخدم في البنك.{tie && st.idx >= 0 ? " النتيجة متعادلة الآن." : ""}</div>
+      <div className="flex gap-2 my-2.5"><span className="flex-1 bg-white rounded-xl p-1.5 text-center text-[13px]">غير مستخدم <b>{st.bank.unused}</b></span><span className="flex-1 bg-white rounded-xl p-1.5 text-center text-[13px]">مستخدم <b>{st.bank.used}</b></span></div>
+      <button type="button" className="w-full bg-[#101412] text-white font-bold rounded-[14px] py-2.5 border-0 cursor-pointer" onClick={() => send({ t: "tiebreak" })} data-testid="tiebreak-button">استدعاء سؤال ترجيحي</button>
+    </div>
+  );
+}
+
+export function CurrentCard({ st, send }) {
+  const left = useCountdown(st);
+  const q = st.full_question;
+  if (!q) return <div className="card rounded-[28px] p-8 text-center text-[#5B6660]" data-testid="no-current-question">لم يُعرض أي سؤال بعد · اعرض السؤال الأول من المعاينة أدناه</div>;
+  const ctl = (label, msg, testId) => <button type="button" className="font-semibold text-sm bg-[#F1F4F2] border-0 rounded-xl px-4 py-2.5 cursor-pointer hover:bg-[#E3F4EC]" onClick={() => send(msg)} data-testid={testId}>{label}</button>;
+  return (
+    <div className="bg-white rounded-[28px] px-6 py-[22px] shadow-[0_16px_40px_rgba(11,94,69,0.10)] border-2 border-[#16A37A]" data-testid="current-question-card">
+      <div className="flex justify-between items-center">
+        <div className="flex gap-2">
+          <span className="text-white text-[13px] font-bold px-3 py-1 rounded-full" style={{ background: G }}>السؤال {st.idx + 1} · معروض الآن</span>
+          <span className="bg-[#FBF1DA] text-[#6B5320] text-[13px] font-bold px-3 py-1 rounded-full">{TYPE_LABEL[q.type]}</span>
+          <span className="bg-[#F1F4F2] text-[13px] font-semibold px-3 py-1 rounded-full">{q.points} نقطة</span>
+          {st.locked && <span className="chip chip-red">الإجابات مغلقة</span>}
+        </div>
+        <span className="text-[30px] font-extrabold text-[#0B5E45]" data-testid="judge-timer">{fmtClock(left)}</span>
+      </div>
+      <RichText as="div" text={q.text} className="text-2xl font-bold leading-relaxed mt-3" />
+      <div className="bg-[#F2FAF6] rounded-2xl px-3.5 py-2.5 mt-2.5 text-sm leading-7 text-[#2B332F]">
+        <b className="text-[#0B5E45]">الإجابة النموذجية (للجنة فقط): </b>
+        {q.type === "mcq" ? <RichText text={(q.options || [])[q.answer]} /> : q.type === "tf" ? `${q.answer ? "صح" : "خطأ"}${q.correction ? ` · ${q.correction}` : ""}` : q.type === "fill" ? (q.accepted || []).join(" / ") : q.type === "match" ? (q.pairs || []).map((p) => `${p.left} ← ${p.right}`).join(" · ") : <RichText text={q.model_answer || q.criteria || "—"} />}
+      </div>
+      <div className="flex flex-wrap gap-2 mt-3.5">
+        {st.timer.running ? ctl("إيقاف المؤقت", { t: "pause" }, "pause-timer-button") : ctl("استئناف المؤقت", { t: "resume" }, "resume-timer-button")}
+        {ctl("+30 ثانية", { t: "add_time", sec: 30 }, "add-time-button")}
+        {ctl("قفل الإجابات", { t: "lock" }, "lock-answers-button")}
+        {ctl("إظهار الإجابة للطلاب", { t: "reveal" }, "reveal-answer-button")}
+      </div>
+    </div>
+  );
+}
+
+export function NextPreview({ st, send }) {
+  const next = st.queue[st.idx + 1];
+  const [f, setF] = useState({ text: "", points: 1, time: 60 });
+  useEffect(() => { if (next) setF({ text: next.text, points: next.points || 1, time: next.time || 60 }); }, [next?.id, next?.text, next?.points, next?.time]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!next) return <div className="card rounded-[28px] p-6 text-[#5B6660]" data-testid="no-next-question">لا يوجد سؤال تالٍ · {st.score.a === st.score.b ? "استدعِ سؤالاً ترجيحياً" : "يمكنك إنهاء المباراة"}</div>;
+  const save = () => send({ t: "edit", qid: next.id, ...f });
+  const cur = st.idx >= 0 ? st.results : null;
+  const ready = !cur || (cur.a && cur.b);
+  return (
+    <div className="bg-white rounded-[28px] px-6 py-[22px] shadow-[0_12px_32px_rgba(16,40,30,0.07)]" data-testid="next-preview">
+      <div className="flex justify-between items-center">
+        <div className="flex gap-2 items-center"><span className="font-bold text-[17px]">السؤال التالي · معاينة قبل العرض</span><span className="bg-[#F1F4F2] text-xs font-semibold px-3 py-1 rounded-full">مخفي عن الطلاب</span></div>
+        <span className="bg-[#FBF1DA] text-[#6B5320] text-[13px] font-bold px-3 py-1 rounded-full">{TYPE_LABEL[next.type]}{next.tiebreak ? " · ترجيحي" : ""}</span>
+      </div>
+      <label className="label mt-3">نص السؤال (قابل للتعديل)<textarea rows={2} className="field resize-none leading-relaxed" value={f.text} onChange={(e) => setF({ ...f, text: e.target.value })} data-testid="next-text-input" /></label>
+      <div className="text-[13px] text-[#5B6660] mt-2">كما سيظهر للطلاب:</div>
+      <RichText as="div" text={f.text} className="text-lg font-semibold leading-[1.9]" />
+      <div className="flex gap-3.5 mt-3 items-end">
+        <div className="flex flex-col gap-1.5"><span className="text-sm font-semibold">النقاط</span>
+          <div className="flex items-center bg-[#F7F9F8] border border-[#E3E8E5] rounded-[14px] overflow-hidden">
+            <button type="button" aria-label="إنقاص" className="w-11 h-11 border-0 bg-transparent text-xl cursor-pointer" onClick={() => setF({ ...f, points: Math.max(0.5, f.points - 0.5) })} data-testid="next-points-dec">−</button>
+            <span className="w-10 text-center font-extrabold text-lg" data-testid="next-points">{f.points}</span>
+            <button type="button" aria-label="زيادة" className="w-11 h-11 border-0 bg-transparent text-xl cursor-pointer" onClick={() => setF({ ...f, points: f.points + 0.5 })} data-testid="next-points-inc">+</button>
+          </div>
+        </div>
+        <label className="label">الزمن (ثانية)<input type="number" className="field w-[100px]" value={f.time} onChange={(e) => setF({ ...f, time: Number(e.target.value) })} data-testid="next-time-input" /></label>
+        <span className="flex-1" />
+        <button type="button" className="btn btn-white border-[1.5px] border-[#0B5E45] text-[#0B5E45]" onClick={save} data-testid="save-edit-button">حفظ التعديل</button>
+        <button type="button" className="btn btn-primary" disabled={!ready} title={ready ? "" : "اعتمد إجابتي الفريقين أولاً"} onClick={() => { save(); send({ t: "show" }); }} data-testid="show-question-button">عرض على الطلاب</button>
+      </div>
+    </div>
+  );
+}
+
+export function TeamAnswer({ st, side, send }) {
+  const s = st.match[`school_${side}`];
+  const a = st.answers?.[side] || {};
+  const r = st.results?.[side];
+  const status = st.status?.[side] || "waiting";
+  const q = st.full_question;
+  const typing = status === "typing";
+  return (
+    <div className="bg-white rounded-[26px] px-5 py-[18px]" style={{ boxShadow: typing ? "0 0 0 2px #F0CF7A, 0 16px 34px rgba(201,150,46,0.18)" : "0 12px 32px rgba(16,40,30,0.07)" }} data-testid={`team-answer-${side}`}>
+      <div className="flex justify-between items-center gap-2">
+        <span className="flex items-center gap-2.5"><span className="w-9 h-9 rounded-xl grid place-items-center font-extrabold" style={{ background: side === "a" ? G : GOLD, color: side === "a" ? "#fff" : "#101412" }}>{initial(s?.name)}</span><span className="font-bold">{s?.name}</span></span>
+        <span className="flex gap-1.5 items-center">
+          {!st.online[side] && <span className="chip chip-red" data-testid={`offline-${side}`}>منقطع</span>}
+          <span className={`chip ${status === "submitted" ? "chip-mint" : "chip-gold"}`} data-testid={`judge-status-${side}`}>{q ? STATUS_LABEL[status] : "—"}</span>
+        </span>
+      </div>
+      <div className="flex justify-between items-center mt-2 gap-2">
+        <QualityChip rtt={st.online[side] ? st.quality?.[side] : null} testId={`quality-${side}`} />
+        <button type="button" className={`chip border-0 cursor-pointer ${st.muted[side] ? "chip-red" : "chip-gray"}`} onClick={() => send({ t: "mute", side, value: !st.muted[side] })} data-testid={`mute-${side}-button`}>
+          <Icon name="mic" size={14} />{st.muted[side] ? "إلغاء الكتم" : "كتم الميكروفون"}
+        </button>
+      </div>
+      <div className="bg-[#F7F9F8] rounded-2xl px-3.5 py-3 mt-3 text-[15px] leading-8 min-h-[104px]" data-testid={`answer-text-${side}`}>
+        {q ? <AnswerText q={q} value={a.value} /> : <span className="text-[#8A938E]">بانتظار السؤال</span>}
+        {typing && <span className="inline-block w-0.5 h-5 bg-[#0B5E45] mr-0.5 align-middle animate-pulse" />}
+      </div>
+      {q && a.auto && !r && <div className="text-xs font-bold text-[#0B5E45] mt-2" data-testid={`auto-${side}`}>{AUTO[a.auto]} · بانتظار الاعتماد</div>}
+      {r ? (
+        <div className="mt-3 rounded-xl bg-[#E3F4EC] text-[#0B5E45] font-bold text-sm px-3 py-2.5" data-testid={`verdict-${side}`}>{VERDICT_LABEL[r.verdict]} · +{r.points} · اعتمدها {r.by_name}</div>
+      ) : q && (
+        <div className="flex gap-2 mt-3">
+          <button type="button" className="flex-1 font-extrabold text-sm text-white border-0 rounded-xl py-2.5 cursor-pointer" style={{ background: G }} onClick={() => send({ t: "verdict", side, verdict: "correct" })} data-testid={`verdict-correct-${side}`}>صحيحة</button>
+          <button type="button" className="flex-1 font-semibold text-sm bg-[#F1F4F2] border-0 rounded-xl py-2.5 cursor-pointer" onClick={() => send({ t: "verdict", side, verdict: "half" })} data-testid={`verdict-half-${side}`}>نصف الدرجة</button>
+          <button type="button" className="flex-1 font-bold text-sm bg-[#FDECEC] text-[#B42318] border-0 rounded-xl py-2.5 cursor-pointer" onClick={() => send({ t: "verdict", side, verdict: "wrong" })} data-testid={`verdict-wrong-${side}`}>خاطئة</button>
+        </div>
+      )}
+    </div>
+  );
+}

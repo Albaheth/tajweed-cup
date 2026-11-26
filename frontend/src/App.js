@@ -17,7 +17,11 @@ import NewsAdmin from "@/pages/admin/NewsAdmin";
 import MessagesAdmin from "@/pages/admin/MessagesAdmin";
 import Branding from "@/pages/admin/Branding";
 import Accounts from "@/pages/admin/Accounts";
-import Soon from "@/pages/Soon";
+import Backups from "@/pages/admin/Backups";
+import MatchLog from "@/pages/admin/MatchLog";
+import SchoolRoom, { SchoolRoomEntry } from "@/pages/live/SchoolRoom";
+import JudgeRoom from "@/pages/live/JudgeRoom";
+import DisplayScreen from "@/pages/live/DisplayScreen";
 import SchoolHome from "@/pages/school/SchoolHome";
 import SchoolProfile from "@/pages/school/SchoolProfile";
 import { SchoolResults, SchoolStandings, SchoolNews, SchoolMessagesPage } from "@/pages/school/SchoolPages";
@@ -40,6 +44,7 @@ function AdminShell() {
     { id: "messages", to: "/admin/messages", label: "الرسائل", icon: "msg", roles: ADMIN, badge: data?.count },
     { id: "branding", to: "/admin/branding", label: "الهوية والشعارات", icon: "brush", roles: ADMIN },
     { id: "accounts", to: "/admin/accounts", label: "الحسابات الإدارية", icon: "users", roles: ["super_admin"] },
+    { id: "backups", to: "/admin/backups", label: "النسخ الاحتياطية", icon: "shield", roles: ["super_admin"] },
   ];
   return (
     <DashLayout nav={all.filter((n) => n.roles.includes(user?.role))} subtitle={user?.role === "judge" ? "لوحة التحكيم" : "لوحة الإدارة"}>
@@ -84,10 +89,12 @@ export default function App() {
             <Route path="messages" element={guard(ADMIN, <MessagesAdmin />)} />
             <Route path="branding" element={guard(ADMIN, <Branding />)} />
             <Route path="accounts" element={guard(["super_admin"], <Accounts />)} />
+            <Route path="backups" element={guard(["super_admin"], <Backups />)} />
+            <Route path="matches/:mid/log" element={<MatchLog />} />
           </Route>
           <Route path="/school" element={guard(["school"], <SchoolShell />)}>
             <Route index element={<SchoolHome />} />
-            <Route path="room" element={<Soon title="غرفة المسابقة" phase={3} text="تُفتح غرفة المسابقة المباشرة قبل موعد مباراتكم بـ 15 دقيقة." />} />
+            <Route path="room" element={<SchoolRoomEntry />} />
             <Route path="results" element={<SchoolResults />} />
             <Route path="standings" element={<SchoolStandings />} />
             <Route path="news" element={<SchoolNews />} />
@@ -95,6 +102,9 @@ export default function App() {
             <Route path="profile" element={<SchoolProfile />} />
             <Route path="camera" element={<CameraTest />} />
           </Route>
+          <Route path="/room/:mid" element={guard(["school"], <SchoolRoom />)} />
+          <Route path="/judge/:mid" element={guard(STAFF, <JudgeRoom />)} />
+          <Route path="/display/:mid" element={<DisplayScreen />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>
