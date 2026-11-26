@@ -350,18 +350,25 @@ async def unassign_question(mid: str, qid: str, _: dict = Depends(admin_dep)):
 async def autofill(mid: str, _: dict = Depends(admin_dep)):
     m = await get_open_match(mid)
     s = await get_settings()
-    need = s["questions_per_match"] - len(m.get("questions") or [])
-    pool = await db.questions.find({"deleted": {"$ne": True}}, NO_ID).to_list(10000)
+    mix, order = await mix_for(m["round"])
+    have = await db.questions.find({"id": {"$in": m.get("questions") or []}}, {"_id": 0, "type": 1}).to_list(100)
+    need = {t: max(0, mix.get(t, 0) - sum(1 for q in have if q["type"] == t)) for t in MIX_ORDER}
+    pool = await db.questions.find({"deleted": {"$ne": True}, "type": {"$in": [t for t, n in need.items() if n]}}, NO_ID).to_list(10000)
     random.shuffle(pool)
     added = 0
     for q in pool:
-        if added >= need:
-            break
+        if not need.get(q["type"]):
+            continue
         m = await db.matches.find_one({"id": mid}, NO_ID)
         if await eligibility(q, m, s["question_mode"]) is None:
             await add_to_match(q, m, s["question_mode"])
+            need[q["type"]] -= 1
             added += 1
-    return {"added": added, "missing": max(0, need - added)}
+    flt = {"id": mid} if s["question_mode"] != "unified_round" else {"round": m["round"], "status": "scheduled"}
+    for t in await db.matches.find(flt, {"_id": 0, "id": 1, "questions": 1}).to_list(100):
+        await db.matches.update_one({"id": t["id"]}, {"$set": {"questions": await ordered(t.get("questions") or [], order)}})
+    missing = {t: n for t, n in need.items() if n}
+    return {"added": added, "missing": sum(missing.values()), "missing_by_type": missing}
 
 
 async def record_usage(m: dict):
@@ -374,6 +381,49 @@ async def record_usage(m: dict):
 
 # ---------- automatic re-check ----------
 MIX_ORDER = ["mcq", "tf", "fill", "match", "essay", "oral"]
+
+
+def clean_mix(mix: dict, order: Optional[list]) -> tuple[dict, list]:
+    out = {t: max(0, min(20, int(mix.get(t) or 0))) for t in MIX_ORDER}
+    if not sum(out.values()):
+        raise HTTPException(400, "تشكيلة المباراة يجب أن تحتوي سؤالاً واحداً على الأقل")
+    seq = list(dict.fromkeys([t for t in (order or []) if t in MIX_ORDER] + MIX_ORDER))
+    return out, seq
+
+
+async def round_mixes() -> dict:
+    s = await get_settings()
+    return {r["round"]: (r.get("type_mix") or s["type_mix"], r.get("type_order") or s["type_order"])
+            for r in await db.rounds.find({}, {"_id": 0, "round": 1, "type_mix": 1, "type_order": 1}).to_list(1000)}
+
+
+async def mix_for(round_no: int) -> tuple[dict, list]:
+    s = await get_settings()
+    return (await round_mixes()).get(round_no, (s["type_mix"], s["type_order"]))
+
+
+async def ordered(qids: list, order: list) -> list:
+    types = {q["id"]: q["type"] for q in await db.questions.find({"id": {"$in": qids}}, {"_id": 0, "id": 1, "type": 1}).to_list(500)}
+    rank = {t: i for i, t in enumerate(order)}
+    return sorted(qids, key=lambda q: rank.get(types.get(q), 99))
+
+
+class MixIn(BaseModel):
+    type_mix: Optional[dict[str, int]] = None
+    type_order: Optional[list[str]] = None
+
+
+@router.put("/rounds/{n}/mix")
+async def set_round_mix(n: int, body: MixIn, _: dict = Depends(admin_dep)):
+    if body.type_mix is None:
+        await db.rounds.update_one({"round": n}, {"$unset": {"type_mix": "", "type_order": ""}})
+    else:
+        mix, order = clean_mix(body.type_mix, body.type_order)
+        await db.rounds.update_one({"round": n}, {"$set": {"type_mix": mix, "type_order": order}}, upsert=True)
+    mix, order = await mix_for(n)
+    for m in await db.matches.find({"round": n, "status": "scheduled"}, {"_id": 0, "id": 1, "questions": 1}).to_list(100):
+        await db.matches.update_one({"id": m["id"]}, {"$set": {"questions": await ordered(m.get("questions") or [], order)}})
+    return {"type_mix": mix, "type_order": order}
 
 
 def type_mix(n: int) -> dict:
@@ -429,7 +479,10 @@ async def conflict_list() -> list:
 
 async def forecast() -> dict:
     s = await get_settings()
-    mode, mix = s["question_mode"], type_mix(s["questions_per_match"])
+    mode = s["question_mode"]
+    mixes = await round_mixes()
+    mix_of = lambda m: mixes.get(m["round"], (s["type_mix"], s["type_order"]))[0]
+    mix = s["type_mix"]
     sched = await db.matches.find({"status": "scheduled"}, {"_id": 0, "id": 1, "round": 1, "scheduled_at": 1, "school_a_id": 1, "school_b_id": 1, "questions": 1}).to_list(5000)
     bank = await db.questions.find({"deleted": {"$ne": True}}, {"_id": 0, "id": 1, "type": 1, "usage": 1}).to_list(10000)
     busy = {q for m in await db.matches.find({"status": {"$ne": "finished"}}, {"_id": 0, "questions": 1}).to_list(5000) for q in m.get("questions") or []}
@@ -439,31 +492,36 @@ async def forecast() -> dict:
     if mode == "unified_round":
         rounds = {}
         for m in sched:
-            rounds.setdefault(m["round"], set()).update(m.get("questions") or [])
-        for have in rounds.values():
+            rounds.setdefault(m["round"], (mix_of(m), set()))[1].update(m.get("questions") or [])
+        for rmix, have in rounds.values():
             for t in MIX_ORDER:
-                need[t] += max(0, mix[t] - sum(1 for q in have if qtype.get(q) == t))
+                need[t] += max(0, rmix.get(t, 0) - sum(1 for q in have if qtype.get(q) == t))
         missing = {t: max(0, need[t] - free[t]) for t in MIX_ORDER}
     elif mode == "once_league":
         for m in sched:
             for t in MIX_ORDER:
-                need[t] += max(0, mix[t] - sum(1 for q in m.get("questions") or [] if qtype.get(q) == t))
+                need[t] += max(0, mix_of(m).get(t, 0) - sum(1 for q in m.get("questions") or [] if qtype.get(q) == t))
         missing = {t: max(0, need[t] - free[t]) for t in MIX_ORDER}
     else:
         per_school, slots = {}, {}
         for m in sched:
+            mm = mix_of(m)
             for sid in (m["school_a_id"], m["school_b_id"]):
-                per_school[sid] = per_school.get(sid, 0) + 1
-            slots[m["scheduled_at"]] = slots.get(m["scheduled_at"], 0) + 1
+                d = per_school.setdefault(sid, {})
+                for t in MIX_ORDER:
+                    d[t] = d.get(t, 0) + mm.get(t, 0)
+            d = slots.setdefault(m["scheduled_at"], {})
+            for t in MIX_ORDER:
+                d[t] = d.get(t, 0) + mm.get(t, 0)
         missing = {}
         for t in MIX_ORDER:
             worst = 0
-            for sid, k in per_school.items():
+            for sid, d in per_school.items():
                 unseen = sum(1 for q in bank if q["type"] == t and not any(sid in (u.get("school_a_id"), u.get("school_b_id")) for u in q.get("usage") or []))
-                worst = max(worst, k * mix[t] - unseen)
+                worst = max(worst, d.get(t, 0) - unseen)
             total_t = sum(1 for q in bank if q["type"] == t)
-            worst = max([worst] + [n * mix[t] - total_t for n in slots.values()])
-            need[t] = max([k * mix[t] for k in per_school.values()] + [0])
+            worst = max([worst] + [d.get(t, 0) - total_t for d in slots.values()])
+            need[t] = max([d.get(t, 0) for d in per_school.values()] + [0])
             missing[t] = max(0, worst)
     return {"mode": mode, "mix": mix, "need": need, "free": free, "missing": missing, "total_missing": sum(missing.values()),
             "upcoming_matches": len(sched)}

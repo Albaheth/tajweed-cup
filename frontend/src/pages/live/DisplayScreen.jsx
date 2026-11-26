@@ -1,7 +1,8 @@
 import { useParams, useSearchParams } from "react-router-dom";
 import { useMatchSocket } from "@/lib/live";
 import { LiveVideo } from "@/components/live/LiveVideo";
-import { ConnBadge } from "@/components/live/LiveBits";
+import { ConnBadge, Celebration } from "@/components/live/LiveBits";
+import { WinCard } from "@/components/live/WinCard";
 import { LogoTiles } from "@/components/Brand";
 import { RoomStage } from "./RoomStage";
 
@@ -25,10 +26,16 @@ export default function DisplayScreen() {
       <div className="text-[#5B6660]">الجولة {st.match.round} · تبدأ المباراة قريباً</div>
     </Center>
   );
+  if (st.phase === "finished") return (
+    <div dir="rtl" className="min-h-screen grid place-items-center bg-[#F4F7F5] py-10" data-testid="display-final">
+      <WinCard st={st} />
+      <Celebration cel={{ at: `final-${st.match.id}`, final: true, name: st.match.winner_id === st.match.school_a?.id ? st.match.school_a?.name : st.match.school_b?.name }} />
+      <ConnBadge conn={conn} />
+    </div>
+  );
   return (
     <>
       <LiveVideo mid={mid} displayKey={key} publish={false}><RoomStage st={st} role="display" /></LiveVideo>
-      {st.phase === "finished" && <div className="fixed bottom-6 left-1/2 -translate-x-1/2 card rounded-3xl px-8 py-4 text-2xl font-extrabold z-40" data-testid="display-final">النتيجة النهائية: {st.score.a} — {st.score.b}</div>}
       <ConnBadge conn={conn} />
     </>
   );

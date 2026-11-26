@@ -27,12 +27,17 @@ export function Queue({ st }) {
 
 export function TiebreakCard({ st, send }) {
   const tie = st.score.a === st.score.b;
+  const [type, setType] = useState("");
   return (
     <div className="rounded-[26px] px-5 py-[18px]" style={{ background: "linear-gradient(160deg, #FFF8E6, #FBF1DA)" }} data-testid="tiebreak-card">
       <div className="flex items-center gap-2.5"><span className="w-[38px] h-[38px] rounded-xl grid place-items-center" style={{ background: GOLD }}><Icon name="scale" size={20} /></span><span className="font-bold text-[17px]">عند التعادل</span></div>
-      <div className="text-sm text-[#3A3A3A] mt-2 leading-relaxed">استدعِ سؤالاً ترجيحياً من غير المستخدم في البنك.{tie && st.idx >= 0 ? " النتيجة متعادلة الآن." : ""}</div>
+      <div className="text-sm text-[#3A3A3A] mt-2 leading-relaxed">استدعِ سؤالاً ترجيحياً لم يره الفريقان واختر نوعه.{tie && st.idx >= 0 ? " النتيجة متعادلة الآن." : ""}</div>
       <div className="flex gap-2 my-2.5"><span className="flex-1 bg-white rounded-xl p-1.5 text-center text-[13px]">غير مستخدم <b>{st.bank.unused}</b></span><span className="flex-1 bg-white rounded-xl p-1.5 text-center text-[13px]">مستخدم <b>{st.bank.used}</b></span></div>
-      <button type="button" className="w-full bg-[#101412] text-white font-bold rounded-[14px] py-2.5 border-0 cursor-pointer" onClick={() => send({ t: "tiebreak" })} data-testid="tiebreak-button">استدعاء سؤال ترجيحي</button>
+      <select className="field mb-2 text-sm" value={type} onChange={(e) => setType(e.target.value)} data-testid="tiebreak-type-select">
+        <option value="">أي نوع</option>
+        {Object.entries(TYPE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+      </select>
+      <button type="button" className="w-full bg-[#101412] text-white font-bold rounded-[14px] py-2.5 border-0 cursor-pointer" onClick={() => send({ t: "tiebreak", type: type || null })} data-testid="tiebreak-button">استدعاء سؤال ترجيحي</button>
     </div>
   );
 }

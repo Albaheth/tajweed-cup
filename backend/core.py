@@ -29,6 +29,8 @@ DEFAULT_SETTINGS = {
     "id": "league", "system": "round_robin", "questions_per_match": 7, "default_points": 1,
     "default_time": 60, "win_points": 3, "loss_points": 0, "question_mode": "no_repeat_school",
     "honors": 3, "tiebreak": "sudden_questions",
+    "type_mix": {"mcq": 2, "tf": 1, "fill": 1, "match": 1, "essay": 1, "oral": 1},
+    "type_order": ["mcq", "tf", "fill", "match", "essay", "oral"],
     "schedule": {"start_date": "2026-11-01", "weekdays": [0], "times": ["09:00"], "holidays": []},
 }
 SCHOOL_BRIEF = {"_id": 0, "id": 1, "name": 1, "governorate": 1, "logo": 1, "active": 1}
@@ -106,7 +108,9 @@ def require(*roles):
 
 async def get_settings() -> dict:
     s = await db.settings.find_one({"id": "league"}, NO_ID)
-    return {**DEFAULT_SETTINGS, **(s or {})}
+    out = {**DEFAULT_SETTINGS, **(s or {})}
+    out["questions_per_match"] = sum(out["type_mix"].values())
+    return out
 
 
 def local_to_utc_iso(date_str: str, time_str: str) -> str:
@@ -200,7 +204,7 @@ async def rounds_view() -> list:
         out.append({
             "round": r, "state": state, "matches": ms, "played": any(m["status"] != "scheduled" for m in ms),
             "date": rd.get("scheduled_at") or min(m["scheduled_at"] for m in ms), "fixed": rd.get("fixed", False),
-            "judges": rd.get("judges", []),
+            "judges": rd.get("judges", []), "type_mix": rd.get("type_mix"), "type_order": rd.get("type_order"),
             "byes": [schools[i] for i in schools if i not in playing and schools[i].get("active", True)],
         })
     return out

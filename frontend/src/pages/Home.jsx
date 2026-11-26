@@ -22,8 +22,8 @@ const Header = () => {
       </div>
       <nav className="flex items-center gap-2 bg-white rounded-full p-1.5 shadow-[0_8px_24px_rgba(16,40,30,0.06)]">
         <a href="#top" className="no-underline bg-[#E3F4EC] text-[#0B5E45] px-5 py-[9px] rounded-full font-semibold text-[15px]" data-testid="public-nav-home">الرئيسية</a>
-        {[["#standings", "الترتيب"], ["#rounds", "الجولات"], ["#news", "الأخبار"]].map(([h, l]) => (
-          <a key={h} href={h} className="no-underline text-[#101412] px-5 py-[9px] text-[15px] rounded-full hover:bg-[#F2FAF6] transition-colors" data-testid={`public-nav-${h.slice(1)}`}>{l}</a>
+        {[["#standings", "الترتيب"], ["#rounds", "الجولات"], ["#news", "الأخبار"], ["/podium", "التتويج"]].map(([h, l]) => (
+          <a key={h} href={h} className="no-underline text-[#101412] px-5 py-[9px] text-[15px] rounded-full hover:bg-[#F2FAF6] transition-colors" data-testid={`public-nav-${h.replace(/[#/]/, "")}`}>{l}</a>
         ))}
       </nav>
       <Link to={user ? homeFor(user.role) : "/login"} className="btn btn-primary rounded-full px-7 py-[13px]" data-testid="public-login-button">

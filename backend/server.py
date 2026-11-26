@@ -21,7 +21,8 @@ from seed import ensure_super_admin, seed_demo, migrate
 from schedule import router as schedule_router, ensure_rounds
 from questions import router as questions_router, record_usage
 from admin_tools import router as admin_tools_router
-from live import router as live_router, ticker
+from live import router as live_router, ticker, recover_rooms
+from awards import router as awards_router
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
@@ -447,6 +448,8 @@ class SettingsIn(BaseModel):
     loss_points: int = Field(ge=0)
     question_mode: str
     honors: int = Field(ge=1, le=10)
+    type_mix: Optional[dict[str, int]] = None
+    type_order: Optional[list[str]] = None
 
 
 class MatchIn(BaseModel):
@@ -470,7 +473,12 @@ async def league_settings():
 async def save_settings(body: SettingsIn, _: dict = Depends(admin_dep)):
     if body.question_mode not in ("no_repeat_school", "once_league", "unified_round"):
         raise HTTPException(400, "وضع الأسئلة غير صالح")
-    await db.settings.update_one({"id": "league"}, {"$set": body.model_dump()}, upsert=True)
+    data = body.model_dump(exclude_none=True)
+    if body.type_mix is not None:
+        from questions import clean_mix
+        data["type_mix"], data["type_order"] = clean_mix(body.type_mix, body.type_order)
+        data["questions_per_match"] = sum(data["type_mix"].values())
+    await db.settings.update_one({"id": "league"}, {"$set": data}, upsert=True)
     return await get_settings()
 
 
@@ -648,12 +656,14 @@ app.include_router(schedule_router)
 app.include_router(questions_router)
 app.include_router(admin_tools_router)
 app.include_router(live_router)
+app.include_router(awards_router)
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","), allow_methods=["*"], allow_headers=["*"])
 
 
 @app.on_event("startup")
 async def startup():
     app.state.index_task = asyncio.create_task(ensure_indexes())
+    await recover_rooms()
     app.state.ticker = asyncio.create_task(ticker())
     await ensure_super_admin()
     await seed_demo()

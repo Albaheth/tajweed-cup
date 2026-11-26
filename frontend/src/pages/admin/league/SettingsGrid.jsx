@@ -4,6 +4,7 @@ import { api, errMsg } from "@/lib/api";
 import { GRADS } from "@/lib/fmt";
 import { Icon } from "@/components/Icon";
 import { Tile } from "@/components/Brand";
+import { MixEditor } from "./MixEditor";
 
 const SettingBox = ({ label, icon, grad, children }) => (
   <div className="card rounded-[22px] px-[18px] py-4">
@@ -31,7 +32,7 @@ export function SettingsGrid({ s, set, modes }) {
   return (
     <section className="grid grid-cols-4 gap-4" data-testid="league-settings">
       <SettingBox label="نظام البطولة" icon="trophy" grad={GRADS[0]}><Static>دوري نقاط · دور واحد</Static></SettingBox>
-      <SettingBox label="أسئلة المباراة" icon="list" grad={GRADS[2]}><NumIn value={s.questions_per_match} onChange={(v) => set("questions_per_match", v)} testId="setting-questions-per-match" /></SettingBox>
+      <SettingBox label="أسئلة المباراة" icon="list" grad={GRADS[2]}><Static><span data-testid="setting-questions-per-match">{Object.values(s.type_mix || {}).reduce((a, b) => a + b, 0)} · حسب التشكيلة</span></Static></SettingBox>
       <SettingBox label="نقاط السؤال الافتراضية" icon="star" grad={GRADS[1]}><NumIn value={s.default_points} onChange={(v) => set("default_points", v)} testId="setting-default-points" /></SettingBox>
       <SettingBox label="زمن السؤال الافتراضي" icon="clock" grad={GRADS[3]}><NumIn value={s.default_time} onChange={(v) => set("default_time", v)} testId="setting-default-time" suffix="ثانية" /></SettingBox>
       <SettingBox label="نقاط الفوز / الخسارة" icon="chart" grad={GRADS[0]}>
@@ -44,6 +45,10 @@ export function SettingsGrid({ s, set, modes }) {
         </select>
       </SettingBox>
       <SettingBox label="التكريم (عدد المراكز)" icon="star" grad={GRADS[3]}><NumIn value={s.honors} onChange={(v) => set("honors", v)} testId="setting-honors" suffix="+ شهادة للجميع" /></SettingBox>
+      <div className="card rounded-[22px] px-[18px] py-4 col-span-4">
+        <div className="flex items-center gap-2.5 mb-3"><Tile grad={GRADS[0]} size={34} radius={11}><Icon name="list" size={18} color="#fff" width={1.9} /></Tile><span className="font-bold">تشكيلة المباراة</span><span className="text-sm text-[#5B6660]">عدد الأسئلة من كل نوع وترتيبها · يمكن تخصيص تشكيلة لجولة من بطاقتها في الجدول</span></div>
+        <MixEditor mix={s.type_mix} order={s.type_order} onChange={(m, o) => { set("type_mix", m); set("type_order", o); }} testId="league-mix" />
+      </div>
     </section>
   );
 }

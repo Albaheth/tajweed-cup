@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisco
 
 from core import db, now_iso, require, user_from_token, get_settings, clean, STAFF_ROLES, NO_ID, SCHOOL_BRIEF
 from qparser import normalize_ar
-from questions import record_usage
+from questions import record_usage, mix_for, ordered
 
 router = APIRouter(prefix="/api")
 staff_dep = require(*STAFF_ROLES)
@@ -148,6 +148,19 @@ def ans_status(a: dict | None, locked: bool):
     return "locked" if locked else "typing"
 
 
+def match_stats(m: dict) -> dict:
+    out = {"questions": len(m.get("log") or [])}
+    for side in ("a", "b"):
+        rows = [r[side] for r in m.get("log") or []]
+        secs = [r["seconds"] for r in rows if r.get("seconds") is not None]
+        out[side] = {"correct": sum(1 for r in rows if r.get("verdict") == "correct"), "half": sum(1 for r in rows if r.get("verdict") == "half"),
+                     "wrong": sum(1 for r in rows if r.get("verdict") == "wrong"), "points": sum(r.get("points") or 0 for r in rows),
+                     "avg_seconds": round(sum(secs) / len(secs)) if secs else None}
+    if m.get("started_at") and m.get("finished_at"):
+        out["minutes"] = max(1, round((datetime.fromisoformat(m["finished_at"]) - datetime.fromisoformat(m["started_at"])).total_seconds() / 60))
+    return out
+
+
 async def snapshot(room: Room, role: str) -> dict:
     m, live = room.m, room.live
     schools = {s["id"]: s for s in await db.schools.find({"id": {"$in": [m["school_a_id"], m["school_b_id"]]}}, {**SCHOOL_BRIEF, "students": 1}).to_list(2)}
@@ -167,7 +180,8 @@ async def snapshot(room: Room, role: str) -> dict:
         "muted": live["muted"], "celebrate": live["celebrate"], "score": scores(live),
         "online": {"a": room.online("a"), "b": room.online("b"), "judges": sorted({s["name"] for s in room.socks if s["side"] == "judge"}),
                    "display": sum(1 for s in room.socks if s["side"] == "display")},
-        "judges": [names.get(j, "—") for j in jids], "lk": lk_enabled(),
+        "judges": [names.get(j, "—") for j in jids], "lk": lk_enabled(), "early": is_early(live) if live["phase"] == "running" else False,
+        "stats": match_stats(m) if live["phase"] == "finished" else None, "ended_early": m.get("ended_early"),
         "results": live["results"].get(q["id"], {}) if q else {},
         "dots": [("done" if x["done"] else "now" if i == live["idx"] else "next") for i, x in enumerate(queue)],
     }
@@ -251,13 +265,19 @@ async def lk_mute(room: Room, side: str, muted: bool):
         pass
 
 
-async def pick_tiebreak(live: dict):
+async def pick_tiebreak(room: Room, qtype: str | None):
+    live, pair = room.live, [room.m["school_a_id"], room.m["school_b_id"]]
     busy = set()
-    for o in await db.matches.find({"status": {"$ne": "finished"}}, {"_id": 0, "questions": 1, "tiebreak_questions": 1}).to_list(5000):
+    for o in await db.matches.find({"status": {"$ne": "finished"}, "id": {"$ne": room.mid}}, {"_id": 0, "questions": 1, "tiebreak_questions": 1}).to_list(5000):
         busy.update(o.get("questions") or [])
         busy.update(o.get("tiebreak_questions") or [])
-    pool = await db.questions.find({"deleted": {"$ne": True}, "usage.0": {"$exists": False}, "id": {"$nin": list(busy | set(live["order"]))}}, {"_id": 0, "id": 1}).to_list(10000)
-    return random.choice(pool)["id"] if pool else None
+    flt = {"deleted": {"$ne": True}, "id": {"$nin": list(busy | set(live["order"]))},
+           "usage": {"$not": {"$elemMatch": {"$or": [{"school_a_id": {"$in": pair}}, {"school_b_id": {"$in": pair}}]}}}}
+    if qtype:
+        flt["type"] = qtype
+    pool = await db.questions.find(flt, {"_id": 0, "id": 1, "usage": 1}).to_list(10000)
+    fresh = [q for q in pool if not q.get("usage")]
+    return random.choice(fresh or pool)["id"] if pool else None
 
 
 async def build_log(room: Room) -> list:
@@ -296,6 +316,7 @@ async def judge_action(room: Room, user: dict, msg: dict):
         order = list((await db.matches.find_one({"id": room.mid}, {"_id": 0, "questions": 1}) or {}).get("questions") or [])
         if not order:
             raise ValueError("لا توجد أسئلة مُسندة لهذه المباراة")
+        order = await ordered(order, (await mix_for(room.m["round"]))[1])
         live["phase"], live["order"] = "running", order
         await db.matches.update_one({"id": room.mid}, {"$set": {"status": "live", "started_at": now_iso(), "started_by": user["full_name"]}})
         room.m["status"] = "live"
@@ -363,39 +384,47 @@ async def judge_action(room: Room, user: dict, msg: dict):
         live["muted"][side] = bool(msg.get("value"))
         await lk_mute(room, side, live["muted"][side])
     elif t == "tiebreak":
-        qid = await pick_tiebreak(live)
+        qid = await pick_tiebreak(room, msg.get("type"))
         if not qid:
-            raise ValueError("لا توجد أسئلة غير مستخدمة في البنك")
+            raise ValueError("لا توجد أسئلة متاحة من هذا النوع لم يرها الفريقان")
         live["order"].append(qid)
         live["tiebreak"].append(qid)
         await db.matches.update_one({"id": room.mid}, {"$push": {"tiebreak_questions": qid}})
     elif t == "display":
         live["display"]["enabled"] = bool(msg.get("enabled"))
     elif t == "finish":
-        await finish(room)
+        await finish(room, user, (msg.get("reason") or "").strip())
     else:
         raise ValueError("إجراء غير معروف")
 
 
-async def finish(room: Room):
+def is_early(live: dict) -> bool:
+    if live["idx"] < len(live["order"]) - 1:
+        return True
+    cur = live["results"].get(live["order"][live["idx"]]) or {} if live["idx"] >= 0 else {}
+    return not (cur.get("a") and cur.get("b"))
+
+
+async def finish(room: Room, user: dict, reason: str):
     live = room.live
     if live["phase"] != "running":
         raise ValueError("المباراة لم تبدأ")
-    if live["idx"] >= 0:
-        cur = live["results"].get(live["order"][live["idx"]]) or {}
-        if not (cur.get("a") and cur.get("b")):
-            raise ValueError("اعتمد إجابتي الفريقين للسؤال الحالي أولاً")
+    early = is_early(live)
+    if early and len(reason) < 3:
+        raise ValueError("اكتب سبب الإنهاء المبكر")
     sc = scores(live)
     if sc["a"] == sc["b"]:
         raise ValueError("النتيجة متعادلة: استدعِ سؤالاً ترجيحياً")
     pause(live, None)
     live["phase"] = "finished"
     m = room.m
+    shown = live["order"][: live["idx"] + 1]
     upd = {"status": "finished", "score_a": sc["a"], "score_b": sc["b"], "correct_a": sc["correct_a"], "correct_b": sc["correct_b"],
-           "winner_id": m["school_a_id"] if sc["a"] > sc["b"] else m["school_b_id"], "finished_at": now_iso(), "log": await build_log(room), "live": live}
+           "winner_id": m["school_a_id"] if sc["a"] > sc["b"] else m["school_b_id"], "finished_at": now_iso(), "finished_by": user["full_name"],
+           "log": await build_log(room), "live": live,
+           "ended_early": {"reason": reason, "by": user["full_name"], "at": now_iso(), "shown": len(shown), "total": len(live["order"])} if early else None}
     await db.matches.update_one({"id": room.mid}, {"$set": upd})
     room.m.update(upd)
-    shown = live["order"][: live["idx"] + 1]
     await record_usage({**m, "questions": shown, "tiebreak_questions": []})
     live["celebrate"] = {"side": "a" if sc["a"] > sc["b"] else "b", "points": 0, "name": side_name(room, "a" if sc["a"] > sc["b"] else "b"), "at": ms(), "final": True}
 
@@ -515,16 +544,60 @@ async def match_ws(ws: WebSocket, mid: str, token: str = "", key: str = ""):
 
 
 async def ticker():
+    n = 0
     while True:
         await asyncio.sleep(1)
+        n += 1
         for room in list(ROOMS.values()):
             t = room.live["timer"]
+            if t["running"] and n % 2 == 0:
+                await db.matches.update_one({"id": room.mid}, {"$set": {"live_hb": ms()}})
             if t["running"] and t["deadline"] and t["deadline"] <= ms():
                 async with room.lock:
                     t.update({"running": False, "deadline": None, "remaining": 0})
                     room.live["locked"] = True
                     await room.save()
                 await broadcast(room)
+        if n % 60 == 0:
+            await track_lk_minutes()
+
+
+TECH_PAUSE = "توقف مؤقت لسبب تقني"
+
+
+async def recover_rooms():
+    for m in await db.matches.find({"live.phase": "running", "status": "live"}, NO_ID).to_list(100):
+        live, t = m["live"], m["live"]["timer"]
+        if t.get("running") and t.get("deadline"):
+            hb = m.get("live_hb") or ms()
+            t.update({"running": False, "remaining": max(0, round((t["deadline"] - min(hb, t["deadline"])) / 1000)), "deadline": None})
+        live["pause_reason"] = TECH_PAUSE
+        await db.matches.update_one({"id": m["id"]}, {"$set": {"live": live}})
+        room = ROOMS[m["id"]] = Room({**m, "live": live})
+        await load_names(room)
+
+
+def month_key() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m")
+
+
+async def track_lk_minutes():
+    if not lk_enabled():
+        return
+    active = [r for r in ROOMS.values() if r.live["phase"] in ("lobby", "running") and r.socks]
+    if not active:
+        return
+    from livekit import api as lkapi
+    total = 0
+    try:
+        async with lkapi.LiveKitAPI(LK_URL, LK_KEY, LK_SECRET) as lk:
+            for r in active:
+                res = await lk.room.list_participants(lkapi.ListParticipantsRequest(room=r.m.get("room_name") or f"match-{r.mid}"))
+                total += len(res.participants)
+    except Exception:
+        return
+    if total:
+        await db.lk_usage.update_one({"id": month_key()}, {"$inc": {"minutes": total}}, upsert=True)
 
 
 # ---------- REST ----------
@@ -585,7 +658,7 @@ async def match_log(mid: str, user: dict = Depends(staff_dep)):
         room = ROOMS.get(mid) or Room(m)
         log = await build_log(room)
     schools = {s["id"]: s for s in await db.schools.find({"id": {"$in": [m["school_a_id"], m["school_b_id"]]}}, SCHOOL_BRIEF).to_list(2)}
-    return clean({"match": {k: m.get(k) for k in ("id", "round", "scheduled_at", "status", "score_a", "score_b", "winner_id", "started_at", "started_by", "finished_at")},
+    return clean({"match": {k: m.get(k) for k in ("id", "round", "scheduled_at", "status", "score_a", "score_b", "winner_id", "started_at", "started_by", "finished_at", "finished_by", "ended_early")},
                   "school_a": schools.get(m["school_a_id"]), "school_b": schools.get(m["school_b_id"]), "log": log or []})
 
 

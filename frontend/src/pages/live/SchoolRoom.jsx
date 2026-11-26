@@ -6,7 +6,8 @@ import { api } from "@/lib/api";
 import { fmtDateTime, shortName } from "@/lib/fmt";
 import { useMatchSocket, useLocalDraft } from "@/lib/live";
 import { LiveVideo } from "@/components/live/LiveVideo";
-import { QualityChip, ConnBadge, G } from "@/components/live/LiveBits";
+import { QualityChip, ConnBadge, Celebration, G } from "@/components/live/LiveBits";
+import { WinCard } from "@/components/live/WinCard";
 import { PageHeader } from "@/components/DashLayout";
 import { SchoolBadge } from "@/components/Brand";
 import { Icon } from "@/components/Icon";
@@ -115,15 +116,11 @@ function useSchoolAnswer(st, send, conn, mid) {
   return { value, onChange, onSubmit };
 }
 
-function Finished({ st, role }) {
-  const won = st.match.winner_id === st.match[`school_${role}`]?.id;
+function Finished({ st }) {
   return (
-    <div dir="rtl" className="min-h-screen grid place-items-center bg-[#F4F7F5]" data-testid="match-finished">
-      <div className="card rounded-[32px] p-10 text-center flex flex-col gap-3 items-center">
-        <div className="text-4xl font-extrabold">{won ? "مبارك الفوز!" : "بارك الله فيكم"}</div>
-        <div className="text-xl">{st.match.school_a?.name} <b>{st.score.a}</b> — <b>{st.score.b}</b> {st.match.school_b?.name}</div>
-        <Link to="/school" className="btn btn-primary no-underline">العودة للوحة المدرسة</Link>
-      </div>
+    <div dir="rtl" className="min-h-screen grid place-items-center bg-[#F4F7F5] py-10" data-testid="match-finished">
+      <WinCard st={st} footer={<Link to="/school" className="btn btn-primary no-underline" data-testid="back-to-school">العودة للوحة المدرسة</Link>} />
+      <Celebration cel={st.match.winner_id ? { at: `final-${st.match.id}`, final: true, name: st.match.winner_id === st.match.school_a?.id ? st.match.school_a?.name : st.match.school_b?.name } : null} />
     </div>
   );
 }
@@ -139,7 +136,7 @@ export default function SchoolRoom() {
     <>
       {st.phase === "lobby" && <Lobby st={st} role={role} rtt={rtt} send={send} />}
       {st.phase === "running" && <LiveVideo mid={mid}><RoomStage st={st} role={role} {...ans} /></LiveVideo>}
-      {st.phase === "finished" && <Finished st={st} role={role} />}
+      {st.phase === "finished" && <Finished st={st} />}
       <ConnBadge conn={conn} />
     </>
   );

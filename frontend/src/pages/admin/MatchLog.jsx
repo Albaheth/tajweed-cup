@@ -26,7 +26,13 @@ export default function MatchLog() {
   return (
     <>
       <PageHeader kicker={`الجولة ${m.round} · ${fmtDateTime(m.scheduled_at)}`} title={`سجل المباراة: ${a?.name} ضد ${b?.name}`}
-        sub={`النتيجة ${m.score_a ?? 0} — ${m.score_b ?? 0}${m.started_by ? ` · بدأها ${m.started_by}` : ""}`} />
+        sub={`النتيجة ${m.score_a ?? 0} — ${m.score_b ?? 0}${m.started_by ? ` · بدأها ${m.started_by}` : ""}${m.finished_by ? ` · أنهاها ${m.finished_by}` : ""}`} />
+      {m.ended_early && (
+        <div className="rounded-[22px] bg-[#FBF1DA] text-[#6B5320] p-4" data-testid="ended-early-note">
+          <b>أُنهيت مبكراً</b> بعد عرض {m.ended_early.shown} من {m.ended_early.total} أسئلة · بواسطة {m.ended_early.by} · {fmtDateTime(m.ended_early.at)}
+          <div className="mt-1">السبب: {m.ended_early.reason}</div>
+        </div>
+      )}
       <div className="card rounded-[28px] overflow-hidden" data-testid="match-log">
         <table className="w-full border-collapse text-right">
           <thead className="bg-[#F7F9F8] text-sm"><tr><th className="px-3 py-3 w-10">#</th><th className="px-3 py-3">السؤال</th><th className="px-3 py-3 w-[30%]">{a?.name}</th><th className="px-3 py-3 w-[30%]">{b?.name}</th></tr></thead>

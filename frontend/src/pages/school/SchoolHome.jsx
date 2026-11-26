@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@/lib/api";
+import { downloadPdf } from "@/pages/admin/Certificates";
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import { GRADS, fmtDateTime, shortName, num } from "@/lib/fmt";
 import { PageHeader, Stagger } from "@/components/DashLayout";
@@ -96,6 +99,12 @@ function RoundChart({ results, qpm }) {
   );
 }
 
+function CertButton({ school }) {
+  const { data } = useQuery({ queryKey: ["cert-status"], queryFn: () => api.get("/certificates/status").then((r) => r.data) });
+  if (!data?.published || !school) return null;
+  return <button type="button" className="btn btn-gold" onClick={() => downloadPdf(`/certificates/${school.id}.pdf`, "certificate.pdf")} data-testid="school-cert-download"><Icon name="download" size={18} />تحميل شهادة المدرسة</button>;
+}
+
 export default function SchoolHome() {
   const { data: d } = useMyDashboard();
   const row = d?.row || {};
@@ -105,7 +114,7 @@ export default function SchoolHome() {
   const students = s?.students?.map((x) => x.name).filter(Boolean).join(" و ") || "—";
   return (
     <>
-      <PageHeader title={s?.name || "…"} sub={`محافظة ${s?.governorate || ""} · الطالبان: ${students}`} />
+      <PageHeader title={s?.name || "…"} sub={`محافظة ${s?.governorate || ""} · الطالبان: ${students}`} actions={<CertButton school={s} />} />
       <div className="grid grid-cols-4 gap-[18px]">
         <Kpi i={0} label="نقاط الدوري" value={row.pts} unit="نقطة" note={`${row.won ?? 0} من ${row.played ?? 0}`} icon="trophy" grad={GRADS[0]} />
         <Kpi i={1} label="المركز الحالي" value={row.position} unit={`من ${d?.total_schools ?? 0}`} note={row.position === 1 ? "الصدارة" : row.position <= 3 ? "منصة التتويج" : "بالتوفيق"} icon="star" grad={GRADS[1]} />

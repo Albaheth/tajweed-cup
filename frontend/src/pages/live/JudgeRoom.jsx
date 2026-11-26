@@ -6,12 +6,27 @@ import { useMatchSocket } from "@/lib/live";
 import { LiveVideo, VideoTile } from "@/components/live/LiveVideo";
 import { QualityChip, ConnBadge, G, GOLD } from "@/components/live/LiveBits";
 import { Icon } from "@/components/Icon";
+import { Modal } from "@/components/Modal";
+import { WinCard } from "@/components/live/WinCard";
 import { Queue, TiebreakCard, CurrentCard, NextPreview, TeamAnswer } from "./JudgeParts";
+
+function FinishModal({ st, send, onClose }) {
+  const [reason, setReason] = useState("");
+  const go = () => { send({ t: "finish", reason }); onClose(); };
+  return (
+    <Modal open onClose={onClose} title="إنهاء المباراة" sub={st.early ? `إنهاء مبكر: عُرض ${st.idx + 1} من ${st.total} أسئلة · الأسئلة غير المعروضة لا تُحتسب مستخدمة` : "اعتماد النتيجة نهائياً"} testId="finish-modal">
+      <div className="text-lg font-bold">النتيجة: {st.score.a} — {st.score.b}</div>
+      {st.early && <label className="label">سبب الإنهاء المبكر (إلزامي · يُسجَّل في سجل المباراة مع اسمك)<textarea rows={3} className="field" value={reason} onChange={(e) => setReason(e.target.value)} data-testid="finish-reason-input" /></label>}
+      <button type="button" className="btn btn-gold self-start" disabled={st.early && reason.trim().length < 3} onClick={go} data-testid="finish-confirm-button">إنهاء واعتماد النتيجة</button>
+    </Modal>
+  );
+}
 
 function Header({ st, send }) {
   const [a, b] = [st.match.school_a, st.match.school_b];
+  const [fin, setFin] = useState(false);
   const link = `${window.location.origin}/display/${st.match.id}?key=${st.display.key}`;
-  const finish = () => window.confirm("إنهاء المباراة واعتماد النتيجة نهائياً؟") && send({ t: "finish" });
+  const finish = () => setFin(true);
   const online = (st.online.a ? 1 : 0) + (st.online.b ? 1 : 0) + st.online.judges.length;
   return (
     <div className="flex items-center justify-between gap-4">
@@ -27,6 +42,7 @@ function Header({ st, send }) {
         <button type="button" className="btn btn-white text-sm" onClick={() => send({ t: "display", enabled: !st.display.enabled })} data-testid="display-toggle-button"><Icon name="eye" size={16} />شاشة العرض: {st.display.enabled ? "مفعّلة" : "معطّلة"}</button>
         {st.display.enabled && <button type="button" className="btn btn-soft text-sm" onClick={() => { navigator.clipboard?.writeText(link); toast.success("نُسخ رابط شاشة العرض"); }} data-testid="copy-display-link">نسخ الرابط</button>}
         {st.phase === "running" && <button type="button" className="btn btn-gold text-sm" onClick={finish} data-testid="finish-match-button">إنهاء المباراة</button>}
+        {fin && <FinishModal st={st} send={send} onClose={() => setFin(false)} />}
       </div>
     </div>
   );
@@ -94,9 +110,8 @@ export default function JudgeRoom() {
         {st.phase === "lobby" && <JudgeLobby st={st} send={send} />}
         {st.phase === "running" && <Running st={st} send={send} />}
         {st.phase === "finished" && (
-          <div className="card rounded-[28px] p-8 flex items-center justify-between" data-testid="judge-finished">
-            <div className="text-2xl font-extrabold">انتهت المباراة · {st.score.a} — {st.score.b}</div>
-            <Link to={`/admin/matches/${mid}/log`} className="btn btn-primary no-underline" data-testid="open-log-button">سجل المباراة</Link>
+          <div className="flex justify-center" data-testid="judge-finished">
+            <WinCard st={st} footer={<Link to={`/admin/matches/${mid}/log`} className="btn btn-primary no-underline" data-testid="open-log-button">سجل المباراة</Link>} />
           </div>
         )}
       </div>

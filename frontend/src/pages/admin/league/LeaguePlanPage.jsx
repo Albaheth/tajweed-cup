@@ -13,16 +13,18 @@ import { MatchModal } from "./MatchModal";
 import { QuestionAlerts } from "@/components/QuestionAlerts";
 import { useStaff } from "./JudgesPicker";
 import { SettingsGrid, useSettingsSave } from "./SettingsGrid";
+import { RoundMixModal } from "./MixEditor";
 
-const RoundActions = ({ r, staff, onPostpone, onJudges }) => {
+const RoundActions = ({ r, staff, onPostpone, onJudges, onMix }) => {
   const names = (r.judges || []).map((id) => staff.find((u) => u.id === id)?.full_name).filter(Boolean);
   return (
     <div className="pt-2 mt-1 border-t border-[#F0F3F1] flex flex-col gap-2">
-      <div className="text-xs text-[#5B6660] flex items-center gap-1.5"><Icon name="scale" size={14} />{names.length ? names.join("، ") : "لم يُسند محكّمون"}{r.fixed && <span className="chip chip-cream">موعد مخصص</span>}</div>
+      <div className="text-xs text-[#5B6660] flex items-center gap-1.5"><Icon name="scale" size={14} />{names.length ? names.join("، ") : "لم يُسند محكّمون"}{r.fixed && <span className="chip chip-cream">موعد مخصص</span>}{r.type_mix && <span className="chip chip-mint">تشكيلة خاصة</span>}</div>
       {!r.played && (
         <div className="flex gap-1.5">
           <button type="button" className="btn btn-white py-1.5 px-3 text-xs" onClick={() => onPostpone(r)} data-testid={`postpone-round-${r.round}`}><Icon name="clock" size={14} />تأجيل</button>
           <button type="button" className="btn btn-soft py-1.5 px-3 text-xs" onClick={() => onJudges(r)} data-testid={`judges-round-${r.round}`}><Icon name="users" size={14} />المحكّمون</button>
+          <button type="button" className="btn btn-soft py-1.5 px-3 text-xs" onClick={() => onMix(r)} data-testid={`mix-round-${r.round}`}><Icon name="list" size={14} />التشكيلة</button>
         </div>
       )}
     </div>
@@ -40,6 +42,7 @@ export default function LeaguePlanPage() {
   const [match, setMatch] = useState(null);
   const [postpone, setPostpone] = useState(null);
   const [judgesRound, setJudgesRound] = useState(null);
+  const [mixRound, setMixRound] = useState(null);
   const ed = useSchoolEditor();
   const save = useSettingsSave();
   useEffect(() => { if (settings) setS(settings); }, [settings]);
@@ -65,7 +68,7 @@ export default function LeaguePlanPage() {
           <button type="button" className="btn btn-gold text-sm" onClick={() => setGen(true)} data-testid="regenerate-schedule-button"><Icon name="refresh" size={18} />توليد الجدول</button>
         </div>
         <div className="grid grid-cols-4 gap-4">
-          {rounds.map((r) => <RoundCard key={r.round} r={r} onMatchClick={setMatch} actions={<RoundActions r={r} staff={staff} onPostpone={setPostpone} onJudges={setJudgesRound} />} />)}
+          {rounds.map((r) => <RoundCard key={r.round} r={r} onMatchClick={setMatch} actions={<RoundActions r={r} staff={staff} onPostpone={setPostpone} onJudges={setJudgesRound} onMix={setMixRound} />} />)}
         </div>
         {!rounds.length && <div className="card p-10 text-center text-[#5B6660]">لم يُولَّد الجدول بعد</div>}
       </section>
@@ -78,6 +81,7 @@ export default function LeaguePlanPage() {
       <MatchModal match={match} schools={schools} onClose={() => setMatch(null)} />
       {postpone && <PostponeModal round={postpone} onClose={() => setPostpone(null)} />}
       {judgesRound && <RoundJudgesModal round={judgesRound} onClose={() => setJudgesRound(null)} />}
+      {mixRound && settings && <RoundMixModal round={mixRound} settings={settings} onClose={() => setMixRound(null)} />}
       {ed.el}
     </>
   );

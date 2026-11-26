@@ -22,6 +22,8 @@ import MatchLog from "@/pages/admin/MatchLog";
 import SchoolRoom, { SchoolRoomEntry } from "@/pages/live/SchoolRoom";
 import JudgeRoom from "@/pages/live/JudgeRoom";
 import DisplayScreen from "@/pages/live/DisplayScreen";
+import Podium from "@/pages/Podium";
+import Certificates from "@/pages/admin/Certificates";
 import SchoolHome from "@/pages/school/SchoolHome";
 import SchoolProfile from "@/pages/school/SchoolProfile";
 import { SchoolResults, SchoolStandings, SchoolNews, SchoolMessagesPage } from "@/pages/school/SchoolPages";
@@ -43,6 +45,7 @@ function AdminShell() {
     { id: "news", to: "/admin/news", label: "الأخبار", icon: "bell", roles: ADMIN },
     { id: "messages", to: "/admin/messages", label: "الرسائل", icon: "msg", roles: ADMIN, badge: data?.count },
     { id: "branding", to: "/admin/branding", label: "الهوية والشعارات", icon: "brush", roles: ADMIN },
+    { id: "certificates", to: "/admin/certificates", label: "الشهادات", icon: "star", roles: ADMIN },
     { id: "accounts", to: "/admin/accounts", label: "الحسابات الإدارية", icon: "users", roles: ["super_admin"] },
     { id: "backups", to: "/admin/backups", label: "النسخ الاحتياطية", icon: "shield", roles: ["super_admin"] },
   ];
@@ -90,6 +93,7 @@ export default function App() {
             <Route path="branding" element={guard(ADMIN, <Branding />)} />
             <Route path="accounts" element={guard(["super_admin"], <Accounts />)} />
             <Route path="backups" element={guard(["super_admin"], <Backups />)} />
+            <Route path="certificates" element={guard(ADMIN, <Certificates />)} />
             <Route path="matches/:mid/log" element={<MatchLog />} />
           </Route>
           <Route path="/school" element={guard(["school"], <SchoolShell />)}>
@@ -105,6 +109,7 @@ export default function App() {
           <Route path="/room/:mid" element={guard(["school"], <SchoolRoom />)} />
           <Route path="/judge/:mid" element={guard(STAFF, <JudgeRoom />)} />
           <Route path="/display/:mid" element={<DisplayScreen />} />
+          <Route path="/podium" element={<Podium />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>
