@@ -9,7 +9,10 @@ import Login, { ChangePassword } from "@/pages/Login";
 import Overview from "@/pages/admin/Overview";
 import Schools from "@/pages/admin/Schools";
 import LoginCards from "@/pages/admin/LoginCards";
-import LeaguePlan from "@/pages/admin/LeaguePlan";
+import LeaguePlan from "@/pages/admin/league/LeaguePlanPage";
+import LiveBoard from "@/pages/admin/LiveBoard";
+import QuestionBank from "@/pages/admin/questions/QuestionBank";
+import BulkPaste from "@/pages/admin/questions/BulkPaste";
 import NewsAdmin from "@/pages/admin/NewsAdmin";
 import MessagesAdmin from "@/pages/admin/MessagesAdmin";
 import Branding from "@/pages/admin/Branding";
@@ -32,7 +35,7 @@ function AdminShell() {
     { id: "schools", to: "/admin/schools", label: "المدارس", icon: "school", roles: ADMIN },
     { id: "league", to: "/admin/league", label: "خطة الدوري", icon: "trophy", roles: ADMIN },
     { id: "questions", to: "/admin/questions", label: "بنك الأسئلة", icon: "book", roles: ADMIN },
-    { id: "live", to: "/admin/live", label: "المباراة المباشرة", icon: "video", roles: STAFF },
+    { id: "live", to: "/admin/live", label: "المباريات المباشرة الآن", icon: "video", roles: STAFF },
     { id: "news", to: "/admin/news", label: "الأخبار", icon: "bell", roles: ADMIN },
     { id: "messages", to: "/admin/messages", label: "الرسائل", icon: "msg", roles: ADMIN, badge: data?.count },
     { id: "branding", to: "/admin/branding", label: "الهوية والشعارات", icon: "brush", roles: ADMIN },
@@ -74,8 +77,9 @@ export default function App() {
             <Route index element={guard(ADMIN, <Overview />)} />
             <Route path="schools" element={guard(ADMIN, <Schools />)} />
             <Route path="league" element={guard(ADMIN, <LeaguePlan />)} />
-            <Route path="questions" element={guard(ADMIN, <Soon title="بنك الأسئلة" phase={2} text="بنك الأسئلة واللصق الجماعي والمحلل وسجل الاستخدام. الأسئلة التجريبية الثلاثون محفوظة مسبقاً في قاعدة البيانات." />)} />
-            <Route path="live" element={<Soon title="المباراة المباشرة" phase={3} text="غرفة المسابقة بالفيديو المباشر ولوحة التحكيم والأسئلة الترجيحية." />} />
+            <Route path="questions" element={guard(ADMIN, <QuestionBank />)} />
+            <Route path="questions/paste" element={guard(ADMIN, <BulkPaste />)} />
+            <Route path="live" element={<LiveBoard />} />
             <Route path="news" element={guard(ADMIN, <NewsAdmin />)} />
             <Route path="messages" element={guard(ADMIN, <MessagesAdmin />)} />
             <Route path="branding" element={guard(ADMIN, <Branding />)} />

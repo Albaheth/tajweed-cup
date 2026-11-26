@@ -67,12 +67,25 @@ async def ensure_super_admin():
     logger.info("Super admin '%s' created", username)
 
 
+async def migrate():
+    s = await db.settings.find_one({"id": "league"}, {"_id": 0, "demo_purged": 1}) or {}
+    if s.get("demo_purged"):
+        return
+    await db.schools.update_many({"username": {"$in": [u for _, _, u in DEMO_SCHOOLS]}, "demo": {"$exists": False}}, {"$set": {"demo": True}})
+    await db.questions.update_many({"text": {"$in": [x["text"] for x in Q]}, "demo": {"$exists": False}}, {"$set": {"demo": True}})
+    await db.news.update_many({"title": {"$in": DEMO_NEWS_TITLES}, "demo": {"$exists": False}}, {"$set": {"demo": True}})
+
+
+DEMO_NEWS_TITLES = ["انطلاق الجولة الخامسة يوم الأحد", "اختبار الكاميرا والصوت قبل كل جولة", "حفل ختامي لتكريم المراكز الأولى"]
+
+
 async def seed_demo():
     if not await db.settings.find_one({"id": "league"}):
         await db.settings.insert_one(dict(DEFAULT_SETTINGS))
     if not await db.branding.find_one({"id": "branding"}):
         await db.branding.insert_one({"id": "branding", "ministry_logo": None, "school_logo": None, "department_logo": None, "school_photo": None})
-    if await db.schools.count_documents({}) > 0:
+    settings = await db.settings.find_one({"id": "league"}, {"_id": 0, "demo_purged": 1}) or {}
+    if settings.get("demo_purged") or await db.schools.count_documents({}) > 0:
         return
     ids = []
     for i, (name, gov, username) in enumerate(DEMO_SCHOOLS):

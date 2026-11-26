@@ -37,7 +37,7 @@ export const StandingsTable = ({ rows = [], highlightId }) => (
             <td className="py-3 px-2">
               <div className="flex items-center gap-3">
                 <SchoolBadge school={s} soft />
-                <span><span className="block font-bold">{s.name}</span><span className="text-[13px] text-[#5B6660]">{s.governorate}</span></span>
+                <span><span className="block font-bold">{s.name}{s.active === false && <span className="chip chip-gray mr-2" data-testid={`standing-inactive-${s.id}`}>معطّلة</span>}</span><span className="text-[13px] text-[#5B6660]">{s.governorate}</span></span>
               </div>
             </td>
             <td className="text-center py-3 px-2">{s.played}</td>

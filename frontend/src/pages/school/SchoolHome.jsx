@@ -105,7 +105,7 @@ export default function SchoolHome() {
   const students = s?.students?.map((x) => x.name).filter(Boolean).join(" و ") || "—";
   return (
     <>
-      <PageHeader kicker="السلام عليكم ورحمة الله" title={s?.name || "…"} sub={`محافظة ${s?.governorate || ""} · الطالبان: ${students}`} />
+      <PageHeader title={s?.name || "…"} sub={`محافظة ${s?.governorate || ""} · الطالبان: ${students}`} />
       <div className="grid grid-cols-4 gap-[18px]">
         <Kpi i={0} label="نقاط الدوري" value={row.pts} unit="نقطة" note={`${row.won ?? 0} من ${row.played ?? 0}`} icon="trophy" grad={GRADS[0]} />
         <Kpi i={1} label="المركز الحالي" value={row.position} unit={`من ${d?.total_schools ?? 0}`} note={row.position === 1 ? "الصدارة" : row.position <= 3 ? "منصة التتويج" : "بالتوفيق"} icon="star" grad={GRADS[1]} />

@@ -7,6 +7,7 @@ import { ROLE_LABEL, genPassword, fmtDate } from "@/lib/fmt";
 import { PageHeader } from "@/components/DashLayout";
 import { Icon } from "@/components/Icon";
 import { Modal, Credentials } from "@/components/Modal";
+import { SuperTools } from "./SuperTools";
 
 const ROLE_DESC = { super_admin: "كل الصلاحيات ومنها الحسابات الإدارية", admin: "المدارس والدوري والأسئلة والأخبار والرسائل والهوية", judge: "إدارة المباريات المباشرة وتحكيمها فقط" };
 
@@ -92,6 +93,7 @@ export default function Accounts() {
         </table>
       </div>
       {edit && <AccountForm acc={edit} onClose={() => setEdit(null)} />}
+      <SuperTools />
       <Modal open={!!creds} onClose={() => setCreds(null)} title="كلمة المرور الجديدة" testId="account-reset-modal">{creds && <Credentials {...creds} />}</Modal>
     </>
   );

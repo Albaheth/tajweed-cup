@@ -29,7 +29,9 @@ DEFAULT_SETTINGS = {
     "id": "league", "system": "round_robin", "questions_per_match": 7, "default_points": 1,
     "default_time": 60, "win_points": 3, "loss_points": 0, "question_mode": "no_repeat_school",
     "honors": 3, "tiebreak": "sudden_questions",
+    "schedule": {"start_date": "2026-11-01", "weekdays": [0], "times": ["09:00"], "holidays": []},
 }
+SCHOOL_BRIEF = {"_id": 0, "id": 1, "name": 1, "governorate": 1, "logo": 1, "active": 1}
 NO_ID = {"_id": 0}
 
 
@@ -138,8 +140,8 @@ def winner_of(m: dict):
 
 async def compute_standings() -> list:
     s = await get_settings()
-    schools = await db.schools.find({}, {"_id": 0, "id": 1, "name": 1, "governorate": 1, "logo": 1}).to_list(2000)
-    table = {x["id"]: {**x, "played": 0, "won": 0, "lost": 0, "qp": 0, "pts": 0, "correct": 0} for x in schools}
+    schools = await db.schools.find({}, SCHOOL_BRIEF).to_list(2000)
+    table = {x["id"]: {**x, "active": x.get("active", True), "played": 0, "won": 0, "lost": 0, "qp": 0, "pts": 0, "correct": 0} for x in schools}
     h2h = {}
     finished = await db.matches.find({"status": "finished"}, NO_ID).to_list(5000)
     for m in finished:
@@ -178,8 +180,9 @@ async def compute_standings() -> list:
 
 
 async def rounds_view() -> list:
-    schools = {x["id"]: x for x in await db.schools.find({}, {"_id": 0, "id": 1, "name": 1, "governorate": 1, "logo": 1}).to_list(2000)}
-    matches = await db.matches.find({}, {"_id": 0, "questions": 0, "answers": 0}).sort([("round", 1), ("scheduled_at", 1)]).to_list(5000)
+    schools = {x["id"]: x for x in await db.schools.find({}, SCHOOL_BRIEF).to_list(2000)}
+    rdocs = {r["round"]: r for r in await db.rounds.find({}, NO_ID).to_list(1000)}
+    matches = await db.matches.find({}, {"_id": 0, "answers": 0}).sort([("round", 1), ("scheduled_at", 1)]).to_list(5000)
     by_round = {}
     for m in matches:
         m["school_a"] = schools.get(m["school_a_id"])
@@ -193,9 +196,11 @@ async def rounds_view() -> list:
         state = "finished" if done else ("upcoming" if not next_marked else "scheduled")
         if not done:
             next_marked = True
+        rd = rdocs.get(r, {})
         out.append({
-            "round": r, "state": state, "matches": ms,
-            "date": min(m["scheduled_at"] for m in ms),
-            "byes": [schools[i] for i in schools if i not in playing],
+            "round": r, "state": state, "matches": ms, "played": any(m["status"] != "scheduled" for m in ms),
+            "date": rd.get("scheduled_at") or min(m["scheduled_at"] for m in ms), "fixed": rd.get("fixed", False),
+            "judges": rd.get("judges", []),
+            "byes": [schools[i] for i in schools if i not in playing and schools[i].get("active", True)],
         })
     return out

@@ -56,7 +56,7 @@ export const RoundsTabs = ({ rounds = [], defaultRound }) => {
   );
 };
 
-export const RoundCard = ({ r, onMatchClick }) => {
+export const RoundCard = ({ r, onMatchClick, actions }) => {
   const st = ROUND_STATE[r.state];
   const next = r.state === "upcoming";
   return (
@@ -73,6 +73,7 @@ export const RoundCard = ({ r, onMatchClick }) => {
         </button>
       ))}
       {r.byes?.length > 0 && <div className="text-xs text-[#5B6660] pt-2 border-t border-[#F0F3F1]">استراحة: {r.byes.map((b) => shortName(b.name)).join("، ")}</div>}
+      {actions}
     </div>
   );
 };

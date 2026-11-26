@@ -3,7 +3,7 @@ import logging
 import os
 import uuid
 from contextlib import suppress
-from datetime import date, timedelta, datetime, timezone
+from datetime import timedelta, datetime, timezone
 from typing import List, Optional
 
 from fastapi import FastAPI, APIRouter, Depends, HTTPException, UploadFile, File, Form, Query, Response
@@ -13,11 +13,14 @@ from starlette.middleware.cors import CORSMiddleware
 
 from core import (
     db, client, now_iso, new_id, hash_pw, verify_pw, gen_password, make_token, public_user, current_user,
-    user_from_token, require, get_settings, local_to_utc_iso, round_robin, compute_standings, rounds_view,
+    user_from_token, require, get_settings, local_to_utc_iso, compute_standings, rounds_view,
     ADMIN_ROLES, STAFF_ROLES, GOVERNORATES, NO_ID, clean,
 )
 from storage import put_object, get_object, init_storage, APP_NAME
-from seed import ensure_super_admin, seed_demo
+from seed import ensure_super_admin, seed_demo, migrate
+from schedule import router as schedule_router, ensure_rounds
+from questions import router as questions_router, record_usage
+from admin_tools import router as admin_tools_router
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
@@ -64,13 +67,30 @@ class ChangePwIn(BaseModel):
     new_password: str = Field(min_length=6)
 
 
+MAX_FAILS, LOCK_MINUTES = 5, 10
+
+
 @api.post("/auth/login")
 async def login(body: LoginIn):
-    user = await db.users.find_one({"username": body.username.strip().lower()}, NO_ID)
+    uname = body.username.strip().lower()
+    att = await db.login_attempts.find_one({"username": uname}, NO_ID) or {}
+    now = datetime.now(timezone.utc)
+    if att.get("locked_until") and datetime.fromisoformat(att["locked_until"]) > now:
+        mins = int((datetime.fromisoformat(att["locked_until"]) - now).total_seconds() // 60) + 1
+        raise HTTPException(429, f"تم إيقاف الدخول مؤقتاً بسبب محاولات خاطئة متكررة، حاول بعد {mins} دقيقة")
+    user = await db.users.find_one({"username": uname}, NO_ID)
     if not user or not verify_pw(body.password, user["password_hash"]):
-        raise HTTPException(401, "اسم المستخدم أو كلمة المرور غير صحيحة")
+        fails = (att.get("fails", 0) if not att.get("locked_until") else 0) + 1
+        upd = {"username": uname, "fails": fails, "locked_until": None}
+        if fails >= MAX_FAILS:
+            upd.update(fails=0, locked_until=(now + timedelta(minutes=LOCK_MINUTES)).isoformat())
+        await db.login_attempts.update_one({"username": uname}, {"$set": upd}, upsert=True)
+        left = MAX_FAILS - fails
+        msg = f"تم إيقاف الدخول {LOCK_MINUTES} دقائق بسبب المحاولات الخاطئة" if fails >= MAX_FAILS else f"اسم المستخدم أو كلمة المرور غير صحيحة · متبقٍ {left} محاولات"
+        raise HTTPException(429 if fails >= MAX_FAILS else 401, msg)
     if not user.get("active", True):
         raise HTTPException(403, "هذا الحساب معطّل مؤقتاً، تواصل مع الإدارة")
+    await db.login_attempts.delete_one({"username": uname})
     return {"token": make_token(user), "user": public_user(user)}
 
 
@@ -322,10 +342,20 @@ async def reset_school_password(sid: str, body: ResetIn, _: dict = Depends(admin
 
 
 @api.delete("/schools/{sid}")
-async def delete_school(sid: str, _: dict = Depends(admin_dep)):
-    await db.schools.delete_one({"id": sid})
-    await db.users.delete_many({"school_id": sid})
-    await db.matches.delete_many({"status": {"$ne": "finished"}, "$or": [{"school_a_id": sid}, {"school_b_id": sid}]})
+async def deactivate_school(sid: str, _: dict = Depends(admin_dep)):
+    res = await db.schools.update_one({"id": sid}, {"$set": {"active": False, "deactivated_at": now_iso()}})
+    if not res.matched_count:
+        raise HTTPException(404, "المدرسة غير موجودة")
+    await db.users.update_many({"school_id": sid}, {"$set": {"active": False}})
+    await db.matches.delete_many({"status": "scheduled", "$or": [{"school_a_id": sid}, {"school_b_id": sid}]})
+    await ensure_rounds()
+    return {"ok": True}
+
+
+@api.post("/schools/{sid}/activate")
+async def activate_school(sid: str, _: dict = Depends(admin_dep)):
+    await db.schools.update_one({"id": sid}, {"$set": {"active": True}})
+    await db.users.update_many({"school_id": sid}, {"$set": {"active": True}})
     return {"ok": True}
 
 
@@ -418,13 +448,6 @@ class SettingsIn(BaseModel):
     honors: int = Field(ge=1, le=10)
 
 
-class GenerateIn(BaseModel):
-    start_date: str
-    time: str = "09:00"
-    interval_days: int = Field(7, ge=1, le=60)
-    second_time: Optional[str] = None
-
-
 class MatchIn(BaseModel):
     round: int
     school_a_id: str
@@ -459,37 +482,27 @@ async def league_standings():
     return await compute_standings()
 
 
-@api.post("/league/generate")
-async def generate_schedule(body: GenerateIn, _: dict = Depends(admin_dep)):
-    schools = await db.schools.find({}, {"_id": 0, "id": 1}).sort("created_at", 1).to_list(2000)
-    if len(schools) < 2:
-        raise HTTPException(400, "أضف مدرستين على الأقل لتوليد الجدول")
-    try:
-        start = date.fromisoformat(body.start_date)
-        local_to_utc_iso(body.start_date, body.time)
-    except ValueError:
-        raise HTTPException(400, "التاريخ أو الوقت غير صحيح")
-    await db.matches.delete_many({})
-    for r, pairs in enumerate(round_robin([s["id"] for s in schools])):
-        day = (start + timedelta(days=body.interval_days * r)).isoformat()
-        half = (len(pairs) + 1) // 2
-        for k, (a, b) in enumerate(pairs):
-            t = body.second_time if body.second_time and k >= half else body.time
-            await db.matches.insert_one({"id": new_id(), "round": r + 1, "school_a_id": a, "school_b_id": b,
-                                         "scheduled_at": local_to_utc_iso(day, t), "status": "scheduled", "score_a": 0, "score_b": 0,
-                                         "correct_a": 0, "correct_b": 0, "winner_id": None, "questions": [], "tiebreak_questions": [],
-                                         "judges": [], "created_at": now_iso()})
-    return await rounds_view()
-
-
 @api.put("/matches/{mid}")
 async def update_match(mid: str, body: MatchIn, _: dict = Depends(admin_dep)):
+    current = await db.matches.find_one({"id": mid}, NO_ID)
+    if not current:
+        raise HTTPException(404, "المباراة غير موجودة")
+    if current["status"] != "scheduled":
+        raise HTTPException(400, "مباراة بدأت أو انتهت ولا يمكن تعديلها أو حذف نتيجتها")
     if body.school_a_id == body.school_b_id:
         raise HTTPException(400, "لا يمكن أن تلتقي المدرسة بنفسها")
     if body.status not in ("scheduled", "finished"):
         raise HTTPException(400, "حالة غير صالحة")
     if body.status == "finished" and body.score_a == body.score_b:
         raise HTTPException(400, "لا يوجد تعادل نهائي، يجب أن يتقدم فريق بأسئلة ترجيحية")
+    ids = [body.school_a_id, body.school_b_id]
+    if await db.schools.count_documents({"id": {"$in": ids}, "active": {"$ne": False}}) != 2:
+        raise HTTPException(400, "إحدى المدرستين غير مفعّلة")
+    others = {"id": {"$ne": mid}}
+    if await db.matches.find_one({**others, "round": body.round, "$or": [{"school_a_id": {"$in": ids}}, {"school_b_id": {"$in": ids}}]}):
+        raise HTTPException(400, "إحدى المدرستين لها مباراة أخرى في هذه الجولة")
+    if await db.matches.find_one({**others, "$or": [{"school_a_id": ids[0], "school_b_id": ids[1]}, {"school_a_id": ids[1], "school_b_id": ids[0]}]}):
+        raise HTTPException(400, "هذه المواجهة موجودة مسبقاً في الجدول")
     try:
         when = local_to_utc_iso(body.date, body.time)
     except ValueError:
@@ -499,11 +512,10 @@ async def update_match(mid: str, body: MatchIn, _: dict = Depends(admin_dep)):
     if body.status == "finished":
         upd["winner_id"] = body.school_a_id if body.score_a > body.score_b else body.school_b_id
         upd["finished_at"] = now_iso()
-    else:
-        upd.update(winner_id=None)
-    res = await db.matches.update_one({"id": mid}, {"$set": upd})
-    if not res.matched_count:
-        raise HTTPException(404, "المباراة غير موجودة")
+    await db.matches.update_one({"id": mid}, {"$set": upd})
+    if body.status == "finished":
+        await record_usage({**current, **upd})
+    await ensure_rounds()
     return {"ok": True}
 
 
@@ -624,6 +636,9 @@ async def root():
 
 
 app.include_router(api)
+app.include_router(schedule_router)
+app.include_router(questions_router)
+app.include_router(admin_tools_router)
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","), allow_methods=["*"], allow_headers=["*"])
 
 
@@ -632,6 +647,8 @@ async def startup():
     app.state.index_task = asyncio.create_task(ensure_indexes())
     await ensure_super_admin()
     await seed_demo()
+    await migrate()
+    await ensure_rounds()
     try:
         await asyncio.to_thread(init_storage)
     except Exception as exc:

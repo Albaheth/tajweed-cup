@@ -1,0 +1,252 @@
+from datetime import date, datetime, timedelta
+from typing import List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+
+from core import (
+    db, new_id, now_iso, require, get_settings, local_to_utc_iso, round_robin, rounds_view, clean,
+    ADMIN_ROLES, STAFF_ROLES, NO_ID, SCHOOL_BRIEF,
+)
+from admin_tools import backup
+
+router = APIRouter(prefix="/api")
+admin_dep = require(*ADMIN_ROLES)
+staff_dep = require(*STAFF_ROLES)
+
+
+def new_match(rnd: int, a: str, b: str, when: str) -> dict:
+    mid = new_id()
+    return {"id": mid, "round": rnd, "school_a_id": a, "school_b_id": b, "scheduled_at": when, "status": "scheduled",
+            "score_a": 0, "score_b": 0, "correct_a": 0, "correct_b": 0, "winner_id": None, "questions": [],
+            "tiebreak_questions": [], "judges": None, "room_name": f"match-{mid}", "created_at": now_iso()}
+
+
+def iter_slots(sched: dict, after_iso: Optional[str] = None, skip: set = frozenset()):
+    d = date.fromisoformat(sched["start_date"])
+    holidays = set(sched.get("holidays") or [])
+    wds = {(w + 6) % 7 for w in (sched.get("weekdays") or [0])}
+    times = sorted(sched.get("times") or ["09:00"])
+    after = datetime.fromisoformat(after_iso) if after_iso else None
+    for _ in range(3650):
+        if d.weekday() in wds and d.isoformat() not in holidays:
+            for t in times:
+                iso = local_to_utc_iso(d.isoformat(), t)
+                if (after is None or datetime.fromisoformat(iso) > after) and iso not in skip:
+                    yield iso
+        d += timedelta(days=1)
+    raise HTTPException(400, "تعذّر إيجاد مواعيد ضمن النسق المحدد")
+
+
+def next_slot(sched, after_iso, skip=frozenset()):
+    return next(iter_slots(sched, after_iso, skip))
+
+
+async def ensure_rounds():
+    known = {r["round"] for r in await db.rounds.find({}, {"_id": 0, "round": 1}).to_list(1000)}
+    matches = await db.matches.find({}, {"_id": 0, "round": 1, "scheduled_at": 1}).to_list(5000)
+    first = {}
+    for m in matches:
+        first[m["round"]] = min(first.get(m["round"], m["scheduled_at"]), m["scheduled_at"])
+    for r, when in first.items():
+        if r not in known:
+            await db.rounds.insert_one({"id": new_id(), "round": r, "scheduled_at": when, "fixed": False, "judges": [], "created_at": now_iso()})
+    await db.rounds.delete_many({"round": {"$nin": list(first)}})
+    await db.matches.update_many({"room_name": {"$exists": False}}, [{"$set": {"room_name": {"$concat": ["match-", "$id"]}}}])
+
+
+async def round_info():
+    rounds = await db.rounds.find({}, NO_ID).sort("round", 1).to_list(1000)
+    played = set(await db.matches.distinct("round", {"status": {"$ne": "scheduled"}}))
+    for r in rounds:
+        r["played"] = r["round"] in played
+    return rounds
+
+
+async def apply_changes(changes: list):
+    for c in changes:
+        upd = {"scheduled_at": c["new"]}
+        if "fixed" in c:
+            upd["fixed"] = c["fixed"]
+        await db.rounds.update_one({"round": c["round"]}, {"$set": upd})
+        await db.matches.update_many({"round": c["round"], "status": "scheduled"}, {"$set": {"scheduled_at": c["new"]}})
+
+
+async def plan_pattern(round_numbers: Optional[set] = None, after_iso: Optional[str] = None) -> list:
+    sched = (await get_settings())["schedule"]
+    rounds = await round_info()
+    played_times = [r["scheduled_at"] for r in rounds if r["played"]]
+    after = after_iso or (max(played_times) if played_times else None)
+    targets = [r for r in rounds if not r["played"] and not r.get("fixed") and (round_numbers is None or r["round"] in round_numbers)]
+    skip = {r["scheduled_at"] for r in rounds if r.get("fixed") and not r["played"]}
+    slots = iter_slots(sched, after, skip)
+    return [{"round": r["round"], "old": r["scheduled_at"], "new": next(slots)} for r in targets]
+
+
+class ScheduleIn(BaseModel):
+    start_date: str
+    weekdays: List[int] = Field(min_length=1)
+    times: List[str] = Field(min_length=1)
+    holidays: List[str] = []
+
+
+class GenerateIn(BaseModel):
+    mode: str = "append"
+
+
+class PostponeIn(BaseModel):
+    mode: str
+    date: Optional[str] = None
+    time: Optional[str] = None
+    dry_run: bool = True
+
+
+class JudgesIn(BaseModel):
+    judges: Optional[List[str]] = None
+
+
+@router.put("/league/schedule")
+async def save_schedule(body: ScheduleIn, _: dict = Depends(admin_dep)):
+    try:
+        date.fromisoformat(body.start_date)
+        for t in body.times:
+            local_to_utc_iso(body.start_date, t)
+        for h in body.holidays:
+            date.fromisoformat(h)
+    except ValueError:
+        raise HTTPException(400, "تاريخ أو وقت غير صحيح")
+    if any(w not in range(7) for w in body.weekdays):
+        raise HTTPException(400, "يوم غير صالح")
+    data = body.model_dump()
+    data["times"] = sorted(set(data["times"]))
+    data["holidays"] = sorted(set(data["holidays"]))
+    await db.settings.update_one({"id": "league"}, {"$set": {"schedule": data}}, upsert=True)
+    return data
+
+
+@router.post("/league/apply-pattern")
+async def apply_pattern(dry_run: bool = True, _: dict = Depends(admin_dep)):
+    changes = await plan_pattern()
+    if not dry_run:
+        await backup("تطبيق نسق الجدولة")
+        await apply_changes(changes)
+    return {"changes": changes}
+
+
+@router.post("/league/generate")
+async def generate(body: GenerateIn, _: dict = Depends(admin_dep)):
+    if body.mode not in ("append", "rebuild"):
+        raise HTTPException(400, "وضع غير صالح")
+    schools = await db.schools.find({"active": {"$ne": False}}, {"_id": 0, "id": 1}).sort("created_at", 1).to_list(2000)
+    ids = [s["id"] for s in schools]
+    if len(ids) < 2:
+        raise HTTPException(400, "أضف مدرستين مفعّلتين على الأقل")
+    await backup("توليد الجدول" if body.mode == "rebuild" else "إضافة مباريات ناقصة")
+    if body.mode == "rebuild":
+        await db.matches.delete_many({"status": "scheduled"})
+        await ensure_rounds()
+    existing = await db.matches.find({}, NO_ID).to_list(5000)
+    have = {frozenset((m["school_a_id"], m["school_b_id"])) for m in existing}
+    rounds = await round_info()
+    after = max((r["scheduled_at"] for r in rounds), default=None)
+    max_round = max((r["round"] for r in rounds), default=0)
+    busy = {}
+    for m in existing:
+        busy.setdefault(m["round"], set()).update((m["school_a_id"], m["school_b_id"]))
+    open_rounds = [r["round"] for r in rounds if not r["played"]] if body.mode == "append" else []
+    new_rounds, created = [], 0
+    for pairs in round_robin(ids):
+        for a, b in pairs:
+            if frozenset((a, b)) in have:
+                continue
+            target = next((r for r in open_rounds + new_rounds if a not in busy.get(r, set()) and b not in busy.get(r, set())), None)
+            if target is None:
+                max_round += 1
+                target = max_round
+                new_rounds.append(target)
+            busy.setdefault(target, set()).update((a, b))
+            rd = next((r for r in rounds if r["round"] == target), None)
+            await db.matches.insert_one(new_match(target, a, b, rd["scheduled_at"] if rd else now_iso()))
+            have.add(frozenset((a, b)))
+            created += 1
+    await ensure_rounds()
+    if body.mode == "rebuild":
+        await apply_changes(await plan_pattern())
+    elif new_rounds:
+        await apply_changes(await plan_pattern(set(new_rounds), after))
+    return {"created": created, "rounds": await rounds_view()}
+
+
+@router.post("/rounds/{n}/postpone")
+async def postpone(n: int, body: PostponeIn, _: dict = Depends(admin_dep)):
+    rounds = await round_info()
+    rd = next((r for r in rounds if r["round"] == n), None)
+    if not rd:
+        raise HTTPException(404, "الجولة غير موجودة")
+    if rd["played"]:
+        raise HTTPException(400, "لا يمكن تأجيل جولة لُعبت أو بدأت")
+    if body.mode == "date":
+        try:
+            new = local_to_utc_iso(body.date, body.time or "09:00")
+        except (ValueError, TypeError):
+            raise HTTPException(400, "التاريخ أو الوقت غير صحيح")
+        changes = [{"round": n, "old": rd["scheduled_at"], "new": new, "fixed": True}]
+    elif body.mode == "shift":
+        sched = (await get_settings())["schedule"]
+        skip = {r["scheduled_at"] for r in rounds if r.get("fixed") and not r["played"] and r["round"] != n}
+        prev, changes = rd["scheduled_at"], []
+        for r in [x for x in rounds if x["round"] >= n and not x["played"] and (x["round"] == n or not x.get("fixed"))]:
+            new = next_slot(sched, max(prev, r["scheduled_at"]), skip)
+            changes.append({"round": r["round"], "old": r["scheduled_at"], "new": new, "fixed": False})
+            prev = new
+    else:
+        raise HTTPException(400, "وضع غير صالح")
+    if not body.dry_run:
+        await backup(f"تأجيل الجولة {n}")
+        await apply_changes(changes)
+    return {"changes": changes}
+
+
+async def valid_staff(ids: list):
+    if not ids:
+        return
+    count = await db.users.count_documents({"id": {"$in": ids}, "role": {"$in": list(STAFF_ROLES)}})
+    if count != len(set(ids)):
+        raise HTTPException(400, "محكّم غير صالح")
+
+
+@router.put("/rounds/{n}/judges")
+async def round_judges(n: int, body: JudgesIn, _: dict = Depends(admin_dep)):
+    await valid_staff(body.judges or [])
+    await db.rounds.update_one({"round": n}, {"$set": {"judges": body.judges or []}})
+    return {"ok": True}
+
+
+@router.put("/matches/{mid}/judges")
+async def match_judges(mid: str, body: JudgesIn, _: dict = Depends(admin_dep)):
+    await valid_staff(body.judges or [])
+    await db.matches.update_one({"id": mid}, {"$set": {"judges": body.judges}})
+    return {"ok": True}
+
+
+@router.get("/staff")
+async def staff(_: dict = Depends(admin_dep)):
+    users = await db.users.find({"role": {"$in": list(STAFF_ROLES)}, "active": {"$ne": False}}, {"_id": 0, "id": 1, "full_name": 1, "username": 1, "role": 1}).to_list(500)
+    return clean(users)
+
+
+@router.get("/live/matches")
+async def live_matches(user: dict = Depends(staff_dep)):
+    rounds = {r["round"]: r for r in await db.rounds.find({}, NO_ID).to_list(1000)}
+    schools = {s["id"]: s for s in await db.schools.find({}, SCHOOL_BRIEF).to_list(2000)}
+    names = {u["id"]: u["full_name"] for u in await db.users.find({"role": {"$in": list(STAFF_ROLES)}}, {"_id": 0, "id": 1, "full_name": 1}).to_list(500)}
+    matches = await db.matches.find({"status": {"$ne": "finished"}}, {"_id": 0, "answers": 0}).sort("scheduled_at", 1).to_list(500)
+    out = []
+    for m in matches:
+        judges = m.get("judges") if m.get("judges") is not None else rounds.get(m["round"], {}).get("judges", [])
+        if user["role"] == "judge" and user["id"] not in judges:
+            continue
+        out.append({**m, "school_a": schools.get(m["school_a_id"]), "school_b": schools.get(m["school_b_id"]),
+                    "effective_judges": [{"id": j, "name": names.get(j, "—")} for j in judges], "judges_inherited": m.get("judges") is None,
+                    "can_enter": user["role"] == "super_admin" or user["id"] in judges})
+    return clean(out)

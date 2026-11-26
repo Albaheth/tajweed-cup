@@ -11,7 +11,7 @@ export const SchoolCard = ({ s, i, onEdit }) => (
   <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }} className="card rounded-[22px] p-4" data-testid={`school-card-${s.id}`}>
     <div className="flex items-center gap-2.5">
       <SchoolBadge school={s} idx={i} size={42} />
-      <span className="min-w-0"><span className="block font-bold truncate">{s.name}</span><span className="text-[13px] text-[#5B6660]">{s.governorate}</span></span>
+      <span className="min-w-0"><span className="block font-bold truncate">{s.name}</span><span className="text-[13px] text-[#5B6660]">{s.governorate}{s.active === false && <span className="chip chip-red mr-1.5">معطّلة</span>}</span></span>
     </div>
     <div className="flex justify-between items-center mt-3 bg-[#F7F9F8] rounded-xl px-2.5 py-1.5">
       <span className="text-[13px]" dir="ltr">{s.username}</span>

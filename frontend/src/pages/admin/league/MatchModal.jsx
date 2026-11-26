@@ -1,0 +1,91 @@
+import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { api, errMsg } from "@/lib/api";
+import { localParts, TYPE_LABEL } from "@/lib/fmt";
+import { Modal } from "@/components/Modal";
+import { RichText } from "@/components/RichText";
+import { Icon } from "@/components/Icon";
+import { JudgesPicker } from "./JudgesPicker";
+
+function MatchQuestions({ match, editable }) {
+  const qc = useQueryClient();
+  const key = ["match-questions", match.id];
+  const { data = [] } = useQuery({ queryKey: key, queryFn: () => api.get(`/matches/${match.id}/questions`).then((r) => r.data) });
+  const act = async (fn, ok) => {
+    try { const r = await fn(); if (ok) toast.success(ok(r?.data)); qc.invalidateQueries({ queryKey: key }); qc.invalidateQueries({ queryKey: ["questions"] }); } catch (e) { toast.error(errMsg(e)); }
+  };
+  return (
+    <div className="border-t border-[#F0F3F1] pt-4 flex flex-col gap-2" data-testid="match-questions">
+      <div className="flex justify-between items-center">
+        <span className="font-bold">أسئلة المباراة · {data.length}</span>
+        {editable && <button type="button" className="btn btn-soft py-2 px-3 text-sm" data-testid="autofill-button"
+          onClick={() => act(() => api.post(`/matches/${match.id}/autofill`), (d) => (d.missing ? `أُضيف ${d.added}، ولا توجد أسئلة مؤهلة كافية (${d.missing} ناقص)` : `أُضيف ${d.added} سؤال`))}>
+          <Icon name="refresh" size={16} />تعبئة تلقائية وفق وضع الاستخدام</button>}
+      </div>
+      {data.map((q, i) => (
+        <div key={q.id} className="flex items-center gap-2 bg-[#F7F9F8] rounded-xl px-3 py-2 text-sm" data-testid={`match-question-${q.id}`}>
+          <span className="font-bold text-[#0B5E45]">{i + 1}</span><span className="chip chip-mint">{TYPE_LABEL[q.type]}</span>
+          <RichText text={q.text} className="flex-1 truncate" />
+          {editable && <button type="button" className="bg-transparent border-0 cursor-pointer text-[#B42318]" aria-label="إزالة" onClick={() => act(() => api.delete(`/matches/${match.id}/questions/${q.id}`))} data-testid={`unassign-${q.id}`}><Icon name="x" size={16} /></button>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function MatchModal({ match, schools, onClose }) {
+  const qc = useQueryClient();
+  const [f, setF] = useState(null);
+  const [inherit, setInherit] = useState(true);
+  const [judges, setJudges] = useState([]);
+  useEffect(() => {
+    if (match) {
+      setF({ round: match.round, school_a_id: match.school_a_id, school_b_id: match.school_b_id, ...localParts(match.scheduled_at), status: match.status, score_a: match.score_a, score_b: match.score_b });
+      setInherit(match.judges == null);
+      setJudges(match.judges || []);
+    }
+  }, [match]);
+  if (!match || !f) return null;
+  const locked = match.status !== "scheduled";
+  const set = (k, v) => setF({ ...f, [k]: v });
+  const save = async () => {
+    try {
+      if (!locked) await api.put(`/matches/${match.id}`, f);
+      await api.put(`/matches/${match.id}/judges`, { judges: inherit ? null : judges });
+      toast.success("تم الحفظ");
+      qc.invalidateQueries();
+      onClose();
+    } catch (e) { toast.error(errMsg(e)); }
+  };
+  const active = schools.filter((s) => s.active !== false);
+  const sel = (k, testId) => (
+    <select className="field" value={f[k]} disabled={locked} onChange={(e) => set(k, e.target.value)} data-testid={testId}>{active.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+  );
+  return (
+    <Modal open onClose={onClose} width={760} title={`مواجهة · الجولة ${match.round}`} sub={locked ? "مباراة منتهية: نتيجتها محفوظة ولا يمكن تعديلها أو حذفها" : "عدّل الفريقين أو الموعد أو المحكّمين أو الأسئلة"} testId="match-modal">
+      <div className="grid grid-cols-2 gap-3">
+        <label className="label">المدرسة الأولى{sel("school_a_id", "match-school-a")}</label>
+        <label className="label">المدرسة الثانية{sel("school_b_id", "match-school-b")}</label>
+        <label className="label">التاريخ<input type="date" className="field" disabled={locked} value={f.date} onChange={(e) => set("date", e.target.value)} data-testid="match-date" /></label>
+        <label className="label">الوقت (مسقط)<input type="time" className="field" disabled={locked} value={f.time} onChange={(e) => set("time", e.target.value)} data-testid="match-time" /></label>
+        <label className="label">الجولة<input type="number" className="field" disabled={locked} value={f.round} onChange={(e) => set("round", Number(e.target.value))} data-testid="match-round" /></label>
+        <label className="label">الحالة
+          <select className="field" disabled={locked} value={f.status} onChange={(e) => set("status", e.target.value)} data-testid="match-status"><option value="scheduled">مجدولة</option><option value="finished">انتهت (تسجيل نتيجة يدوياً)</option></select>
+        </label>
+        {f.status === "finished" && (
+          <>
+            <label className="label">نقاط الأولى<input type="number" step="0.5" className="field" disabled={locked} value={f.score_a} onChange={(e) => set("score_a", Number(e.target.value))} data-testid="match-score-a" /></label>
+            <label className="label">نقاط الثانية<input type="number" step="0.5" className="field" disabled={locked} value={f.score_b} onChange={(e) => set("score_b", Number(e.target.value))} data-testid="match-score-b" /></label>
+          </>
+        )}
+      </div>
+      <div className="flex flex-col gap-2 border-t border-[#F0F3F1] pt-4">
+        <label className="flex items-center gap-2 font-bold text-sm"><input type="checkbox" checked={inherit} onChange={(e) => setInherit(e.target.checked)} data-testid="match-judges-inherit" />محكّمو الجولة (افتراضي)</label>
+        {!inherit && <JudgesPicker value={judges} onChange={setJudges} testId="match-judges" />}
+      </div>
+      <MatchQuestions match={match} editable={!locked} />
+      <button type="button" className="btn btn-primary self-start" onClick={save} data-testid="match-save-button">حفظ</button>
+    </Modal>
+  );
+}

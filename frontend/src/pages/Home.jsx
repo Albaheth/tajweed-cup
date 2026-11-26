@@ -93,8 +93,8 @@ const Hero = ({ data }) => (
   <section className="relative px-20 pt-12 pb-10 flex gap-14 items-center">
     <motion.div initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.5 }} className="w-[610px]">
       <div className="inline-flex items-center gap-2.5 bg-white rounded-full px-[18px] py-2 text-sm font-medium shadow-[0_6px_18px_rgba(16,40,30,0.06)]"><span className="w-2 h-2 rounded-full bg-[#16A37A]" />مدرسة الخوض للبنين (9–12) · قسم التربية الإسلامية</div>
-      <h1 className="text-[96px] font-extrabold leading-[1.05] mt-[26px] mb-0" data-testid="hero-title">دوري التجويد</h1>
-      <div className="text-[66px] font-extrabold leading-[1.2] grad-text">نحو الإتقان السديد</div>
+      <h1 className="text-[88px] font-extrabold leading-[1.3] mt-[22px] mb-0" data-testid="hero-title">دوري التجويد</h1>
+      <div className="text-[58px] font-extrabold leading-[1.5] mt-[6px] pb-[4px] grad-text" data-testid="hero-subtitle">نحو الإتقان السديد</div>
       <div className="flex items-center gap-3 text-xl font-medium mt-3.5 text-[#2B332F]">مباشر <span className="w-1.5 h-1.5 rounded-full bg-[#16A37A]" /> تفاعلي <span className="w-1.5 h-1.5 rounded-full bg-[#16A37A]" /> ولكل مدرسة مركزها</div>
       <div className="flex flex-col gap-3 mt-[26px]">
         {FEATURES.map(([t, icon], i) => (

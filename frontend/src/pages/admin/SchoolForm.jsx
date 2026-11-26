@@ -55,9 +55,15 @@ export function SchoolForm({ open, school, onClose }) {
     } catch (ex) { toast.error(errMsg(ex)); }
   };
   const remove = async () => {
-    if (!window.confirm(`حذف ${school.name}؟ ستُحذف مبارياتها غير المنتهية وحسابها.`)) return;
+    if (!window.confirm(`تعطيل ${school.name}؟ تبقى نتائجها السابقة محفوظة، وتُلغى مبارياتها غير الملعوبة ويُوقف دخولها.`)) return;
     await api.delete(`/schools/${school.id}`);
-    toast.success("تم حذف المدرسة");
+    toast.success("تم تعطيل المدرسة");
+    refresh();
+    onClose();
+  };
+  const activate = async () => {
+    await api.post(`/schools/${school.id}/activate`);
+    toast.success("تم تفعيل المدرسة، ولتوليد مبارياتها استخدم «إضافة المباريات الناقصة»");
     refresh();
     onClose();
   };
@@ -104,7 +110,8 @@ export function SchoolForm({ open, school, onClose }) {
         <div className="flex gap-3 items-center">
           <button type="submit" className="btn btn-primary" disabled={busy} data-testid="school-save-button">{school ? "حفظ التعديلات" : "إضافة المدرسة"}</button>
           {school && <button type="button" className="btn btn-soft" onClick={reset} data-testid="school-reset-password"><Icon name="key" size={18} />إعادة تعيين كلمة المرور</button>}
-          {school && <button type="button" className="btn btn-danger mr-auto" onClick={remove} data-testid="school-delete-button"><Icon name="trash" size={18} />حذف</button>}
+          {school && school.active !== false && <button type="button" className="btn btn-danger mr-auto" onClick={remove} data-testid="school-deactivate-button"><Icon name="lock" size={18} />تعطيل المدرسة</button>}
+          {school && school.active === false && <button type="button" className="btn btn-soft mr-auto" onClick={activate} data-testid="school-activate-button"><Icon name="check" size={18} />إعادة التفعيل</button>}
         </div>
         {school && <AuditList schoolId={school.id} />}
       </form>

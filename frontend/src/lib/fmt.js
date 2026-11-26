@@ -62,3 +62,7 @@ export function genPassword(n = 8) {
   window.crypto.getRandomValues(arr);
   return Array.from(arr, (x) => a[x % a.length]).join("");
 }
+
+export const TYPE_LABEL = { mcq: "اختيار من متعدد", tf: "صح أو خطأ", fill: "أكمل الفراغ", match: "توصيل", essay: "مقالي", oral: "تطبيقي شفهي" };
+export const TYPE_COLOR = { mcq: "#0B5E45", tf: "#16A37A", fill: "#C9962E", match: "#3F8FD9", essay: "#8E7CE0", oral: "#E9B98C" };
+export const LETTERS = ["أ", "ب", "ج", "د", "هـ"];

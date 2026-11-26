@@ -1,0 +1,72 @@
+import json
+import logging
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import Response
+from pydantic import BaseModel
+
+from core import db, new_id, now_iso, require, NO_ID, clean
+
+router = APIRouter(prefix="/api/admin")
+super_dep = require("super_admin")
+logger = logging.getLogger(__name__)
+
+SNAPSHOT = ["matches", "rounds", "schools", "questions", "settings", "news"]
+EXPORT = SNAPSHOT + ["users", "messages", "audit_logs", "branding", "files", "backups_meta"]
+
+
+async def backup(reason: str):
+    data = {c: await db[c].find({}, NO_ID).to_list(20000) for c in SNAPSHOT}
+    await db.backups.insert_one({"id": new_id(), "reason": reason, "created_at": now_iso(), "data": data})
+    old = await db.backups.find({}, {"_id": 0, "id": 1}).sort("created_at", -1).skip(30).to_list(1000)
+    if old:
+        await db.backups.delete_many({"id": {"$in": [o["id"] for o in old]}})
+
+
+@router.get("/backups")
+async def list_backups(_: dict = Depends(super_dep)):
+    return clean(await db.backups.find({}, {"_id": 0, "id": 1, "reason": 1, "created_at": 1}).sort("created_at", -1).to_list(30))
+
+
+@router.get("/backup/export")
+async def export_backup(_: dict = Depends(super_dep)):
+    data = {c: await db[c].find({}, NO_ID).to_list(50000) for c in EXPORT if c != "backups_meta"}
+    payload = {"exported_at": now_iso(), "app": "tajweed-league", "collections": data}
+    name = f"tajweed-backup-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M')}.json"
+    return Response(json.dumps(payload, ensure_ascii=False, default=str), media_type="application/json",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+class PurgeIn(BaseModel):
+    confirm: str
+
+
+@router.get("/demo-summary")
+async def demo_summary(_: dict = Depends(super_dep)):
+    ids = [s["id"] for s in await db.schools.find({"demo": True}, {"_id": 0, "id": 1}).to_list(100)]
+    return {"schools": len(ids), "questions": await db.questions.count_documents({"demo": True}),
+            "news": await db.news.count_documents({"demo": True}),
+            "matches": await db.matches.count_documents({"$or": [{"school_a_id": {"$in": ids}}, {"school_b_id": {"$in": ids}}]})}
+
+
+@router.post("/purge-demo")
+async def purge_demo(body: PurgeIn, _: dict = Depends(super_dep)):
+    if body.confirm.strip() != "حذف البيانات التجريبية":
+        raise HTTPException(400, "اكتب عبارة التأكيد كما هي")
+    await backup("حذف البيانات التجريبية")
+    ids = [s["id"] for s in await db.schools.find({"demo": True}, {"_id": 0, "id": 1}).to_list(100)]
+    flt = {"$or": [{"school_a_id": {"$in": ids}}, {"school_b_id": {"$in": ids}}]}
+    res = {
+        "matches": (await db.matches.delete_many(flt)).deleted_count,
+        "schools": (await db.schools.delete_many({"id": {"$in": ids}})).deleted_count,
+        "questions": (await db.questions.delete_many({"demo": True})).deleted_count,
+        "news": (await db.news.delete_many({"demo": True})).deleted_count,
+    }
+    await db.users.delete_many({"school_id": {"$in": ids}})
+    await db.messages.delete_many({"school_id": {"$in": ids}})
+    await db.audit_logs.delete_many({"school_id": {"$in": ids}})
+    remaining = await db.matches.distinct("round")
+    await db.rounds.delete_many({"round": {"$nin": remaining}})
+    await db.settings.update_one({"id": "league"}, {"$set": {"demo_purged": True}}, upsert=True)
+    return res
