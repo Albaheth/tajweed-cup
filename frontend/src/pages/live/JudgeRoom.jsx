@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { shortName, fmtDateTime } from "@/lib/fmt";
 import { useMatchSocket } from "@/lib/live";
-import { LiveVideo, VideoTile } from "@/components/live/LiveVideo";
+import { LiveVideo, VideoTile, MeetPanel, isMeet } from "@/components/live/LiveVideo";
 import { QualityChip, ConnBadge, G, GOLD } from "@/components/live/LiveBits";
 import { Icon } from "@/components/Icon";
 import { Modal } from "@/components/Modal";
@@ -79,11 +79,13 @@ function Running({ st, send }) {
       <aside className="w-[280px] flex flex-col gap-4 shrink-0"><Queue st={st} /><TiebreakCard st={st} send={send} /></aside>
       <section className="flex-1 min-w-0 flex flex-col gap-[18px]"><CurrentCard st={st} send={send} /><NextPreview st={st} send={send} /></section>
       <section className="w-[400px] flex flex-col gap-4 shrink-0">
+        {isMeet(st) ? <MeetPanel video={st.video} className="h-[240px]" testId="judge-meet-panel" note="كتم الفرق من لوحة التحكيم لا يعمل في ميت؛ استخدم أدوات ميت نفسها عند الحاجة." /> : (
         <div className="grid grid-cols-3 gap-2 h-[96px]">
           <div className="rounded-2xl p-[3px]" style={{ background: G }}><VideoTile match={(id) => id === "school-a"} small pair={false} offline={!st.online.a} testId="judge-video-a" /></div>
           <div className="rounded-2xl p-[3px]" style={{ background: GOLD }}><VideoTile match={(id) => id.startsWith("judge-")} small pair={false} testId="judge-video-self" /></div>
           <div className="rounded-2xl p-[3px]" style={{ background: GOLD }}><VideoTile match={(id) => id === "school-b"} small pair={false} offline={!st.online.b} testId="judge-video-b" /></div>
         </div>
+        )}
         <div className="font-bold text-[17px]">إجابات الفرق · مباشرة</div>
         <TeamAnswer st={st} side="a" send={send} />
         <TeamAnswer st={st} side="b" send={send} />
@@ -103,7 +105,7 @@ export default function JudgeRoom() {
   if (!st) return <div dir="rtl" className="min-h-screen grid place-items-center text-[#5B6660]">جارٍ الاتصال بالغرفة…</div>;
   const paused = st.phase === "running" && !st.timer.running && st.pause_reason;
   return (
-    <LiveVideo mid={mid}>
+    <LiveVideo mid={mid} meet={isMeet(st)}>
       <div dir="rtl" className="min-h-screen min-w-[1280px] bg-[#F4F7F5] px-7 py-6 flex flex-col gap-5" data-testid="judge-room">
         <Header st={st} send={send} />
         {paused && <div className="rounded-2xl bg-[#FDECEC] text-[#B42318] font-bold px-5 py-3 flex justify-between items-center" data-testid="judge-alert">{st.pause_reason}{banner?.level === "info" ? ` · ${banner.text}` : ""}<button type="button" className="btn btn-primary text-sm py-2" onClick={() => send({ t: "resume" })} data-testid="alert-resume-button">استئناف المؤقت</button></div>}

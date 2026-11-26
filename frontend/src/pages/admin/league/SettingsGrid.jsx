@@ -45,6 +45,17 @@ export function SettingsGrid({ s, set, modes }) {
         </select>
       </SettingBox>
       <SettingBox label="التكريم (عدد المراكز)" icon="star" grad={GRADS[3]}><NumIn value={s.honors} onChange={(v) => set("honors", v)} testId="setting-honors" suffix="+ شهادة للجميع" /></SettingBox>
+      <div className="card rounded-[22px] px-[18px] py-4 col-span-4 flex items-center gap-4" data-testid="setting-video-mode">
+        <Tile grad={GRADS[1]} size={34} radius={11}><Icon name="video" size={18} color="#fff" width={1.9} /></Tile>
+        <div className="flex-1"><div className="font-bold">الفيديو في المباريات</div><div className="text-sm text-[#5B6660]">عند نفاد دقائق فيديو المنصة اختر «جوجل ميت»، ثم أضف رابط الاجتماع لكل مباراة من نافذتها في الجدول</div></div>
+        <div className="flex gap-1.5 bg-[#F4F7F5] p-1 rounded-2xl">
+          {[["livekit", "فيديو المنصة"], ["meet", "جوجل ميت (احتياطي)"]].map(([k, label]) => (
+            <button key={k} type="button" onClick={() => set("video_mode", k)} data-testid={`video-mode-${k}`}
+              className="border-0 cursor-pointer rounded-xl px-4 py-2 text-sm transition-colors"
+              style={(s.video_mode || "livekit") === k ? { background: GRADS[0], color: "#fff", fontWeight: 700 } : { background: "transparent", color: "#2B332F" }}>{label}</button>
+          ))}
+        </div>
+      </div>
       <div className="card rounded-[22px] px-[18px] py-4 col-span-4">
         <div className="flex items-center gap-2.5 mb-3"><Tile grad={GRADS[0]} size={34} radius={11}><Icon name="list" size={18} color="#fff" width={1.9} /></Tile><span className="font-bold">تشكيلة المباراة</span><span className="text-sm text-[#5B6660]">عدد الأسئلة من كل نوع وترتيبها · يمكن تخصيص تشكيلة لجولة من بطاقتها في الجدول</span></div>
         <MixEditor mix={s.type_mix} order={s.type_order} onChange={(m, o) => { set("type_mix", m); set("type_order", o); }} testId="league-mix" />

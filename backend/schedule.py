@@ -251,3 +251,69 @@ async def live_matches(user: dict = Depends(staff_dep)):
                     "effective_judges": [{"id": j, "name": names.get(j, "—")} for j in judges], "judges_inherited": m.get("judges") is None,
                     "can_enter": user["role"] == "super_admin" or user["id"] in judges})
     return clean(out)
+
+
+# ---------- حذف جولات محددة ----------
+DELETE_PLAYED_PHRASE = "حذف الجولات المنتهية"
+
+
+class DeleteRoundsIn(BaseModel):
+    rounds: List[int] = Field(min_length=1)
+    confirm: Optional[str] = None
+
+
+async def remove_matches(ids: list):
+    """يحذف مباريات وكل ما يتبعها: الإجابات، وإعداد الفيديو، وسجل استخدامها في بنك الأسئلة."""
+    from live import ROOMS
+    if not ids:
+        return
+    await db.matches.delete_many({"id": {"$in": ids}})
+    await db.live_answers.delete_many({"match_id": {"$in": ids}})
+    await db.match_video.delete_many({"match_id": {"$in": ids}})
+    await db.questions.update_many({"usage.match_id": {"$in": ids}}, {"$pull": {"usage": {"match_id": {"$in": ids}}}})
+    for mid in ids:
+        ROOMS.pop(mid, None)
+
+
+@router.post("/rounds/delete")
+async def delete_rounds(body: DeleteRoundsIn, _: dict = Depends(admin_dep)):
+    from live import any_live_room
+    nums = sorted(set(body.rounds))
+    matches = await db.matches.find({"round": {"$in": nums}}, {"_id": 0, "id": 1, "status": 1}).to_list(5000)
+    if any(m["status"] == "live" for m in matches) or any_live_room():
+        raise HTTPException(409, "لا يمكن الحذف أثناء وجود مباراة مباشرة جارية")
+    played = sum(1 for m in matches if m["status"] != "scheduled")
+    if played and (body.confirm or "").strip() != DELETE_PLAYED_PHRASE:
+        raise HTTPException(400, f"في الجولات المحددة {played} مباراة منتهية. اكتب عبارة التأكيد كما هي")
+    await backup(f"حذف الجولات {', '.join(map(str, nums))}")
+    await remove_matches([m["id"] for m in matches])
+    await db.rounds.delete_many({"round": {"$in": nums}})
+    await ensure_rounds()
+    return {"rounds": len(nums), "matches": len(matches), "played": played}
+
+
+# ---------- طريقة الفيديو لكل مباراة ----------
+class MatchVideoIn(BaseModel):
+    mode: str = "default"  # default = يتبع الإعداد العام
+    url: Optional[str] = None
+
+
+@router.get("/matches/{mid}/video")
+async def get_match_video(mid: str, _: dict = Depends(admin_dep)):
+    doc = await db.match_video.find_one({"match_id": mid}, NO_ID) or {}
+    return {"mode": doc.get("mode") or "default", "url": doc.get("url") or ""}
+
+
+@router.put("/matches/{mid}/video")
+async def set_match_video(mid: str, body: MatchVideoIn, _: dict = Depends(admin_dep)):
+    if body.mode not in ("default", "livekit", "meet"):
+        raise HTTPException(400, "طريقة الفيديو غير صالحة")
+    url = (body.url or "").strip()
+    if url and not url.startswith("https://"):
+        raise HTTPException(400, "رابط الاجتماع يجب أن يبدأ بـ https://")
+    if body.mode == "meet" and not url:
+        raise HTTPException(400, "أضف رابط اجتماع جوجل ميت لهذه المباراة")
+    if not await db.matches.count_documents({"id": mid}):
+        raise HTTPException(404, "المباراة غير موجودة")
+    await db.match_video.update_one({"match_id": mid}, {"$set": {"match_id": mid, "mode": body.mode, "url": url, "updated_at": now_iso()}}, upsert=True)
+    return {"mode": body.mode, "url": url}

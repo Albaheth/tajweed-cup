@@ -28,7 +28,7 @@ GOVERNORATES = [
 DEFAULT_SETTINGS = {
     "id": "league", "system": "round_robin", "questions_per_match": 7, "default_points": 1,
     "default_time": 60, "win_points": 3, "loss_points": 0, "question_mode": "no_repeat_school",
-    "honors": 3, "tiebreak": "sudden_questions",
+    "honors": 3, "tiebreak": "sudden_questions", "video_mode": "livekit",
     "type_mix": {"mcq": 2, "tf": 1, "fill": 1, "match": 1, "essay": 1, "oral": 1},
     "type_order": ["mcq", "tf", "fill", "match", "essay", "oral"],
     "schedule": {"start_date": "2026-11-01", "weekdays": [0], "times": ["09:00"], "holidays": []},

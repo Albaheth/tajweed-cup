@@ -27,6 +27,16 @@ def lk_enabled() -> bool:
     return bool(LK_URL and LK_KEY and LK_SECRET)
 
 
+async def video_for(mid: str) -> dict:
+    """طريقة الفيديو الفعلية للمباراة: فيديو المنصة (LiveKit) أو رابط اجتماع احتياطي (جوجل ميت).
+    إعداد المباراة يتقدم على الإعداد العام. الرابط محفوظ في مجموعة مستقلة لأن بيانات المباريات عامة."""
+    doc = await db.match_video.find_one({"match_id": mid}, NO_ID) or {}
+    mode = doc.get("mode") if doc.get("mode") in ("livekit", "meet") else (await get_settings()).get("video_mode", "livekit")
+    if mode == "meet":
+        return {"mode": "meet", "url": doc.get("url") or None}
+    return {"mode": "livekit", "url": None}
+
+
 def fresh_live(m: dict) -> dict:
     return {"phase": "lobby", "ready": {"a": False, "b": False}, "order": list(m.get("questions") or []), "idx": -1,
             "q": None, "timer": {"running": False, "deadline": None, "remaining": 0}, "pause_reason": None,
@@ -180,7 +190,7 @@ async def snapshot(room: Room, role: str) -> dict:
         "muted": live["muted"], "celebrate": live["celebrate"], "score": scores(live),
         "online": {"a": room.online("a"), "b": room.online("b"), "judges": sorted({s["name"] for s in room.socks if s["side"] == "judge"}),
                    "display": sum(1 for s in room.socks if s["side"] == "display")},
-        "judges": [names.get(j, "—") for j in jids], "lk": lk_enabled(), "early": is_early(live) if live["phase"] == "running" else False,
+        "judges": [names.get(j, "—") for j in jids], "lk": lk_enabled(), "video": await video_for(room.mid), "early": is_early(live) if live["phase"] == "running" else False,
         "stats": match_stats(m) if live["phase"] == "finished" else None, "ended_early": m.get("ended_early"),
         "results": live["results"].get(q["id"], {}) if q else {},
         "dots": [("done" if x["done"] else "now" if i == live["idx"] else "next") for i, x in enumerate(queue)],
@@ -620,6 +630,8 @@ async def live_token(mid: str, user: dict = Depends(require("school", *STAFF_ROL
         raise HTTPException(403, "لا تملك صلاحية دخول هذه الغرفة")
     if side in ("a", "b") and not lobby_open(m):
         raise HTTPException(403, "قاعة الانتظار لم تُفتح بعد")
+    if (await video_for(mid))["mode"] == "meet":
+        return {"enabled": False, "meet": True}
     identity = f"school-{side}" if side != "judge" else f"judge-{user['id']}"
     return lk_token(m.get("room_name") or f"match-{mid}", identity, user["full_name"], True)
 
@@ -629,6 +641,8 @@ async def display_token(mid: str, key: str):
     room = await get_room(mid)
     if not (room.live["display"]["enabled"] and secrets.compare_digest(key, room.live["display"]["key"])):
         raise HTTPException(403, "شاشة العرض غير مفعّلة")
+    if (await video_for(mid))["mode"] == "meet":
+        return {"enabled": False, "meet": True}
     return lk_token(room.m.get("room_name") or f"match-{mid}", f"display-{secrets.token_hex(3)}", "شاشة العرض", False, hidden=True)
 
 

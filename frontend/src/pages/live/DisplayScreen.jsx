@@ -1,6 +1,6 @@
 import { useParams, useSearchParams } from "react-router-dom";
 import { useMatchSocket } from "@/lib/live";
-import { LiveVideo } from "@/components/live/LiveVideo";
+import { LiveVideo, isMeet } from "@/components/live/LiveVideo";
 import { ConnBadge, Celebration } from "@/components/live/LiveBits";
 import { WinCard } from "@/components/live/WinCard";
 import { LogoTiles } from "@/components/Brand";
@@ -35,7 +35,7 @@ export default function DisplayScreen() {
   );
   return (
     <>
-      <LiveVideo mid={mid} displayKey={key} publish={false}><RoomStage st={st} role="display" /></LiveVideo>
+      <LiveVideo mid={mid} displayKey={key} publish={false} meet={isMeet(st)}><RoomStage st={st} role="display" /></LiveVideo>
       <ConnBadge conn={conn} />
     </>
   );

@@ -65,10 +65,17 @@ export function Celebration({ cel }) {
     <AnimatePresence>
       {show && (
         <motion.div key={show.at} className="fixed inset-0 pointer-events-none z-50" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} data-testid="celebration">
-          {Array.from({ length: 54 }).map((_, i) => {
+          {/* قصاصات تتساقط باستمرار طوال مدة الاحتفال */}
+          {Array.from({ length: show.final ? 90 : 60 }).map((_, i) => {
             const round = i % 6 === 0;
-            return <motion.span key={i} initial={{ y: -40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: (i % 12) * 0.04 }} className="absolute"
-              style={{ left: `${((i * 139) % 1400) / 14.4}%`, top: `${((i * 197) % 860) / 9.6}%`, width: round ? 11 : 8 + (i % 3) * 3, height: round ? 11 : 14 + (i % 4) * 4, background: COLORS[i % 7], transform: `rotate(${(i * 53) % 180}deg)`, borderRadius: round ? "50%" : 3 }} />;
+            const dur = 3.2 + ((i * 37) % 25) / 10;
+            return (
+              <span key={i} className="confetti-piece" aria-hidden="true"
+                style={{ left: `${((i * 139) % 1400) / 14}%`, width: round ? 11 : 8 + (i % 3) * 3, height: round ? 11 : 14 + (i % 4) * 4,
+                  background: COLORS[i % 7], borderRadius: round ? "50%" : 3,
+                  animationDuration: `${dur}s, ${1.4 + (i % 5) * 0.3}s`, animationDelay: `-${((i * 53) % 100) / 100 * dur}s, 0s`,
+                  "--sway": `${(i % 2 ? 1 : -1) * (18 + (i % 4) * 10)}px`, "--spin": `${(i % 2 ? 1 : -1) * (360 + (i % 3) * 180)}deg` }} />
+            );
           })}
           <motion.div initial={{ scale: 0.7, y: -20 }} animate={{ scale: 1, y: 0 }} className="absolute top-[112px] left-1/2 -translate-x-1/2 flex items-center gap-4 bg-white rounded-[26px] py-3.5 pl-7 pr-4 shadow-[0_30px_60px_rgba(201,150,46,0.35)]">
             <span className="w-[60px] h-[60px] rounded-[18px] grid place-items-center" style={{ background: GOLD }}>

@@ -108,3 +108,9 @@
     .no-print { display: none !important; }
     html, body { min-width: 0; background: #fff; }
 }
+
+/* قصاصات الاحتفال: تتساقط من أعلى الشاشة إلى أسفلها وتتكرر */
+.confetti-piece { position: absolute; top: -40px; will-change: transform; animation-name: confetti-fall, confetti-sway; animation-timing-function: linear, ease-in-out; animation-iteration-count: infinite, infinite; animation-direction: normal, alternate; }
+@keyframes confetti-fall { from { transform: translateY(0) rotate(0deg); } to { transform: translateY(calc(100vh + 80px)) rotate(var(--spin)); } }
+@keyframes confetti-sway { from { margin-left: calc(var(--sway) * -1); } to { margin-left: var(--sway); } }
+@media (prefers-reduced-motion: reduce) { .confetti-piece { animation-duration: 12s, 6s !important; } }
