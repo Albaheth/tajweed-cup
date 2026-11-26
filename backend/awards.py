@@ -55,13 +55,19 @@ async def cert_settings() -> dict:
     return {**DEFAULT_CERT, **(await db.settings.find_one({"id": "certificate"}, NO_ID) or {})}
 
 
+async def ranked() -> list:
+    rows = [r for r in await compute_standings() if r.get("active", True)]
+    for i, r in enumerate(rows):
+        r["position"] = i + 1
+    return rows
+
+
 @router.get("/league/final")
 async def league_final():
-    standings = await compute_standings()
+    rows = await ranked()
     total = await db.matches.count_documents({})
     played = await db.matches.count_documents({"status": "finished"})
     s = await get_settings()
-    rows = [r for r in standings if r.get("active", True)]
     return clean({"standings": rows, "total": total, "played": played, "complete": bool(total) and played == total, "honors": s["honors"]})
 
 
@@ -151,6 +157,9 @@ def draw_cert(c, row, school, cfg, logos, sig, honors):
     c.setFillColor(green)
     c.setFont("AmiriBold", 26)
     c.drawCentredString(W / 2, y - 14, ar(students))
+    c.setFillColor(ink)
+    c.setFont("AmiriBold", 18)
+    c.drawCentredString(W / 2, y - 44, ar(school["name"]))
     c.setFont("Amiri", 15)
     c.setFillColor(HexColor("#5B6660"))
     c.drawCentredString(W / 2, 92, ar(cfg["season"]))
@@ -188,7 +197,7 @@ def pdf_response(data: bytes, name: str) -> Response:
 
 @router.get("/certificates/all.pdf")
 async def all_certs(_: dict = Depends(admin_dep)):
-    rows = [r for r in await compute_standings() if r.get("active", True)]
+    rows = await ranked()
     return pdf_response(await render(rows), "certificates.pdf")
 
 
@@ -199,7 +208,7 @@ async def one_cert(sid: str, user: dict = Depends(any_dep)):
             raise HTTPException(403, "غير مسموح")
         if not (await cert_settings())["published"]:
             raise HTTPException(403, "لم تُنشر الشهادات بعد")
-    row = next((r for r in await compute_standings() if r["id"] == sid), None)
+    row = next((r for r in await ranked() if r["id"] == sid), None)
     if not row:
         raise HTTPException(404, "المدرسة غير موجودة")
     return pdf_response(await render([row]), f"certificate-{row['position']}.pdf")

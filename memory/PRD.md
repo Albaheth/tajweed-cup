@@ -62,10 +62,17 @@ User choices:
 - Disconnects: the timer auto-pauses and the judge is alerted. On reconnect the team returns to the same question with its draft (server + localStorage).
 - Judge panel: question queue, current-question controls (pause/resume/+30/lock/reveal), editing the next question, verdicts with first-press-wins and the judge's name shown, mute, tiebreak and finish (refused on a tie). Answers are frozen after a verdict or reveal.
 - Public display screen /display/{mid}?key=, enabled per match by the judge. Match log at /admin/matches/{mid}/log. School entry page at /school/room → /room/{mid}.
-- LiveKit: the code is wired (tokens, hidden display participant, server mute, client mic enforcement), but the LIVEKIT_URL/API_KEY/API_SECRET keys are not set yet, so the video tiles show placeholders.
+- LiveKit: the code is wired (tokens, hidden display participant, server mute, client mic enforcement), and the keys are set (2026-11-26).
+
+## Implemented (2026-11-26) — Composition, early finish, restart recovery, Phase 4
+- Match composition (type_mix + type_order) in league settings; questions_per_match = sum. Per-round override via PUT /api/rounds/{n}/mix. Autofill fills per type and orders by type_order. The forecast uses each round's mix. Saved legacy qpm is migrated to a round-robin mix.
+- Tiebreak: the judge picks a type. The picker excludes questions seen by either team or assigned to other open matches.
+- Early finish: a modal with a mandatory reason; ended_early {reason, by, shown, total} is stored and shown in the match log. Only shown questions are recorded as used. A tied score still requires a tiebreak.
+- Restart recovery: live_hb heartbeat every 2s; on startup, running matches are restored paused with the remaining time and reason «توقف مؤقت لسبب تقني»; the judge resumes.
+- Phase 4: WinCard «مبارك الفوز» with stats (judge, school, display); public /podium (top 3 + all positions); /admin/certificates (editable texts, signer, signature, publish toggle; reportlab + Amiri PDF, single + all); school download when published; LiveKit minutes card for the super admin (sampled participants per minute, editable limit, warning at 80% or more).
 
 ## Open review points
-- The LiveKit keys need to be added before video and audio work.
+- The LiveKit keys were added on 2026-11-26 and verified with 3 browsers: each video sits in its slot (A on the far right, B on the far left, the committee on top), and the mute/unmute label follows the judge's toggle. Echo is not measurable headless; we rely on LiveKit's default echo cancellation, and local audio is never played back.
 - A failed restore midway has no rollback (the pre-restore backup can be restored manually).
 - The display link key is not rotated when the link is disabled and re-enabled, and already-connected display screens stay connected.
 - The WebSocket sends the session token in the URL query.
@@ -74,12 +81,14 @@ User choices:
 - Finish is allowed before every question is played (the judge's decision).
 - The tiebreak picker excludes any question used anywhere in the league.
 - Next-match may pick a past unplayed fixture.
+- Changing a round's composition after questions are assigned does not remove extra questions.
+- An early finish with a tied score requires a tiebreak.
 - In a partially played round, the scheduling pattern skips the whole round.
 - Usage is logged for every question assigned to a match finished by hand.
 - Sessions are not revoked after a password reset.
 - Judges can read any match's questions through the API.
 
 ## Backlog
-- P0 Add the LiveKit keys and test video across 3 browsers.
+- P0 A real-device trial on two school devices plus a judge (audio quality/echo).
 - P1 Phase 4: celebrations, end-of-match screens, podium, certificates.
 - P2: incremental schedule regeneration, session revocation.

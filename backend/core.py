@@ -109,6 +109,11 @@ def require(*roles):
 async def get_settings() -> dict:
     s = await db.settings.find_one({"id": "league"}, NO_ID)
     out = {**DEFAULT_SETTINGS, **(s or {})}
+    if s and not s.get("type_mix") and s.get("questions_per_match"):
+        order = DEFAULT_SETTINGS["type_order"]
+        out["type_mix"] = {t: 0 for t in order}
+        for i in range(int(s["questions_per_match"])):
+            out["type_mix"][order[i % len(order)]] += 1
     out["questions_per_match"] = sum(out["type_mix"].values())
     return out
 
