@@ -12,7 +12,11 @@ const NavItem = ({ item }) => (
     }
     style={({ isActive }) => (isActive ? { background: "linear-gradient(135deg, #0B5E45, #16A37A)" } : undefined)}>
     <Icon name={item.icon} />
-    <span className="flex-1">{item.label}</span>
+    {/* نسخة عريضة مخفية تحجز عرض الخط الغامق، فلا يتغير السطر عند التحديد */}
+    <span className="flex-1 min-w-0 grid whitespace-nowrap">
+      <span className="col-start-1 row-start-1 font-bold invisible" aria-hidden="true">{item.label}</span>
+      <span className="col-start-1 row-start-1">{item.label}</span>
+    </span>
     {item.badge > 0 && <span className="chip chip-gold" data-testid={`nav-${item.id}-badge`}>{item.badge}</span>}
   </NavLink>
 );
@@ -22,7 +26,7 @@ export const DashLayout = ({ nav, subtitle, children }) => {
   const navigate = useNavigate();
   return (
     <div className="flex min-h-screen bg-[#F4F7F5]" dir="rtl">
-      <nav className="no-print w-[260px] shrink-0 bg-white px-[18px] py-7 flex flex-col gap-1.5 shadow-[-4px_0_30px_rgba(16,40,30,0.04)] sticky top-0 h-screen overflow-y-auto">
+      <nav className="no-print w-[276px] shrink-0 bg-white px-[18px] py-7 flex flex-col gap-1.5 shadow-[-4px_0_30px_rgba(16,40,30,0.04)] sticky top-0 h-screen overflow-y-auto">
         <div className="mb-2"><LogoTiles size={40} radius={12} showLabel={false} /></div>
         <div className="text-[21px] font-extrabold">دوري التجويد</div>
         <div className="text-[13px] text-[#5B6660] mb-5">{subtitle}</div>

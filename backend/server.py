@@ -450,6 +450,7 @@ class SettingsIn(BaseModel):
     honors: int = Field(ge=1, le=10)
     type_mix: Optional[dict[str, int]] = None
     type_order: Optional[list[str]] = None
+    video_mode: Optional[str] = None
 
 
 class MatchIn(BaseModel):
@@ -473,6 +474,8 @@ async def league_settings():
 async def save_settings(body: SettingsIn, _: dict = Depends(admin_dep)):
     if body.question_mode not in ("no_repeat_school", "once_league", "unified_round"):
         raise HTTPException(400, "وضع الأسئلة غير صالح")
+    if body.video_mode is not None and body.video_mode not in ("livekit", "meet"):
+        raise HTTPException(400, "طريقة الفيديو غير صالحة")
     data = body.model_dump(exclude_none=True)
     if body.type_mix is not None:
         from questions import clean_mix

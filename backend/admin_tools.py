@@ -16,8 +16,16 @@ SNAPSHOT = ["matches", "rounds", "schools", "questions", "settings", "news"]
 EXPORT = SNAPSHOT + ["users", "messages", "audit_logs", "branding", "files", "backups_meta"]
 
 
-async def backup(reason: str):
+# مجموعات إضافية تُحفظ في نسخة «بدء مسابقة جديدة» فقط، لأنها تمسح حسابات المدارس ورسائلها
+EXTRA = {"school_users": ("users", {"role": "school"}), "messages": ("messages", {}), "audit_logs": ("audit_logs", {}),
+         "live_answers": ("live_answers", {}), "match_video": ("match_video", {})}
+
+
+async def backup(reason: str, extra: bool = False):
     data = {c: await db[c].find({}, NO_ID).to_list(20000) for c in SNAPSHOT}
+    if extra:
+        for key, (col, flt) in EXTRA.items():
+            data[key] = await db[col].find(flt, NO_ID).to_list(50000)
     await db.backups.insert_one({"id": new_id(), "reason": reason, "created_at": now_iso(), "data": data})
     old = await db.backups.find({"uploaded": {"$ne": True}}, {"_id": 0, "id": 1}).sort("created_at", -1).skip(30).to_list(1000)
     if old:
@@ -85,6 +93,14 @@ async def restore_backup(bid: str, body: PurgeIn, _: dict = Depends(super_dep)):
         if rows:
             await db[c].insert_many([{k: v for k, v in r.items() if k != "_id"} for r in rows])
         counts[c] = len(rows)
+    for key, (col, flt) in EXTRA.items():
+        rows = (doc.get("data") or {}).get(key)
+        if rows is None:
+            continue
+        await db[col].delete_many(flt)
+        if rows:
+            await db[col].insert_many([{k: v for k, v in r.items() if k != "_id"} for r in rows])
+        counts[key] = len(rows)
     ROOMS.clear()
     return {"restored": counts}
 
@@ -118,4 +134,48 @@ async def purge_demo(body: PurgeIn, _: dict = Depends(super_dep)):
     remaining = await db.matches.distinct("round")
     await db.rounds.delete_many({"round": {"$nin": remaining}})
     await db.settings.update_one({"id": "league"}, {"$set": {"demo_purged": True}}, upsert=True)
+    return res
+
+
+# ---------- بدء مسابقة جديدة ----------
+NEW_SEASON_PHRASE = "بدء مسابقة جديدة"
+
+
+class NewSeasonIn(BaseModel):
+    confirm: str
+    matches: bool = True
+    schools: bool = True
+    question_usage: bool = True
+    news: bool = False
+
+
+@router.post("/new-season")
+async def new_season(body: NewSeasonIn, _: dict = Depends(super_dep)):
+    from live import ROOMS, any_live_room
+    if body.confirm.strip() != NEW_SEASON_PHRASE:
+        raise HTTPException(400, "اكتب عبارة التأكيد كما هي")
+    if not (body.matches or body.schools or body.question_usage or body.news):
+        raise HTTPException(400, "اختر ما تريد مسحه")
+    if any_live_room() or await db.matches.count_documents({"status": "live"}):
+        raise HTTPException(409, "لا يمكن البدء من جديد أثناء وجود مباراة مباشرة جارية")
+    await backup("قبل بدء مسابقة جديدة (نسخة كاملة تشمل حسابات المدارس ورسائلها)", extra=True)
+    res = {}
+    # حذف المدارس يستلزم حذف مبارياتها، فلا تبقى مباريات بلا مدارس
+    if body.matches or body.schools:
+        res["matches"] = (await db.matches.delete_many({})).deleted_count
+        await db.rounds.delete_many({})
+        await db.live_answers.delete_many({})
+        await db.match_video.delete_many({})
+        ROOMS.clear()
+    if body.schools:
+        ids = await db.schools.distinct("id")
+        res["schools"] = (await db.schools.delete_many({})).deleted_count
+        await db.users.delete_many({"role": "school"})
+        await db.messages.delete_many({"school_id": {"$in": ids}})
+        await db.audit_logs.delete_many({"school_id": {"$in": ids}})
+    if body.question_usage or body.matches or body.schools:
+        # سجل الاستخدام يشير إلى مباريات لم تعد موجودة، فيُصفَّر معها
+        res["questions_reset"] = (await db.questions.update_many({"usage.0": {"$exists": True}}, {"$set": {"usage": []}})).modified_count
+    if body.news:
+        res["news"] = (await db.news.delete_many({})).deleted_count
     return res

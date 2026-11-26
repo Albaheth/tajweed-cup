@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { fmtDateTime, shortName } from "@/lib/fmt";
 import { useMatchSocket, useLocalDraft } from "@/lib/live";
-import { LiveVideo } from "@/components/live/LiveVideo";
+import { LiveVideo, isMeet } from "@/components/live/LiveVideo";
 import { QualityChip, ConnBadge, Celebration, G } from "@/components/live/LiveBits";
 import { WinCard } from "@/components/live/WinCard";
 import { PageHeader } from "@/components/DashLayout";
@@ -127,7 +127,7 @@ function Finished({ st }) {
 
 export default function SchoolRoom() {
   const { mid } = useParams();
-  const { state: st, conn, denied, rtt, send } = useMatchSocket(mid, { onError: (t) => toast.error(t) });
+  const { state: st, conn, denied, rtt, send } = useMatchSocket(mid, { onError: (t) => toast.error(t), onAlert: (m) => toast.info(m.text, { duration: 10000 }) });
   const ans = useSchoolAnswer(st, send, conn, mid);
   if (denied) return <div dir="rtl" className="min-h-screen grid place-items-center text-xl font-bold" data-testid="room-denied">{denied}</div>;
   if (!st) return <div dir="rtl" className="min-h-screen grid place-items-center text-[#5B6660]">جارٍ الاتصال بالغرفة…</div>;
@@ -135,7 +135,7 @@ export default function SchoolRoom() {
   return (
     <>
       {st.phase === "lobby" && <Lobby st={st} role={role} rtt={rtt} send={send} />}
-      {st.phase === "running" && <LiveVideo mid={mid}><RoomStage st={st} role={role} {...ans} /></LiveVideo>}
+      {st.phase === "running" && <LiveVideo mid={mid} meet={isMeet(st)}><RoomStage st={st} role={role} {...ans} /></LiveVideo>}
       {st.phase === "finished" && <Finished st={st} />}
       <ConnBadge conn={conn} />
     </>

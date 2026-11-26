@@ -35,8 +35,35 @@ function MatchQuestions({ match, editable }) {
   );
 }
 
+const VIDEO_MODES = [["default", "يتبع الإعداد العام"], ["livekit", "فيديو المنصة"], ["meet", "جوجل ميت"]];
+
+function MatchVideo({ value, onChange }) {
+  return (
+    <div className="flex flex-col gap-2 border-t border-[#F0F3F1] pt-4" data-testid="match-video">
+      <div className="flex items-center justify-between gap-3">
+        <span className="font-bold text-sm">الفيديو في هذه المباراة</span>
+        <div className="flex gap-1 bg-[#F4F7F5] p-1 rounded-xl">
+          {VIDEO_MODES.map(([k, label]) => (
+            <button key={k} type="button" onClick={() => onChange({ ...value, mode: k })} data-testid={`match-video-${k}`}
+              className="border-0 cursor-pointer rounded-lg px-3 py-1.5 text-xs" style={value.mode === k ? { background: "#0B5E45", color: "#fff", fontWeight: 700 } : { background: "transparent" }}>{label}</button>
+          ))}
+        </div>
+      </div>
+      <label className="label">رابط خاص بهذه المباراة (اتركه فارغاً لاستخدام الرابط الاحتياطي العام)
+        <input className="field" dir="ltr" placeholder="https://meet.google.com/abc-defg-hij" value={value.url} onChange={(e) => onChange({ ...value, url: e.target.value })} data-testid="match-meet-url" />
+      </label>
+      <div className="text-xs text-[#5B6660]">رابط واحد يدخله الجميع: المدرستان والمحكّم. يظهر فقط لمن في غرفة المباراة، ولا يظهر في الصفحات العامة.</div>
+    </div>
+  );
+}
+
 export function MatchModal({ match, schools, onClose }) {
   const qc = useQueryClient();
+  const [video, setVideo] = useState({ mode: "default", url: "" });
+  useEffect(() => {
+    setVideo({ mode: "default", url: "" });
+    if (match && match.status !== "finished") api.get(`/matches/${match.id}/video`).then((r) => setVideo(r.data)).catch(() => {});
+  }, [match]);
   const [f, setF] = useState(null);
   const [inherit, setInherit] = useState(true);
   const [judges, setJudges] = useState([]);
@@ -53,6 +80,7 @@ export function MatchModal({ match, schools, onClose }) {
   const save = async () => {
     try {
       if (!locked) await api.put(`/matches/${match.id}`, f);
+      if (match.status !== "finished") await api.put(`/matches/${match.id}/video`, video);
       await api.put(`/matches/${match.id}/judges`, { judges: inherit ? null : judges });
       toast.success("تم الحفظ");
       qc.invalidateQueries();
@@ -92,6 +120,7 @@ export function MatchModal({ match, schools, onClose }) {
         <label className="flex items-center gap-2 font-bold text-sm"><input type="checkbox" checked={inherit} onChange={(e) => setInherit(e.target.checked)} data-testid="match-judges-inherit" />محكّمو الجولة (افتراضي)</label>
         {!inherit && <JudgesPicker value={judges} onChange={setJudges} testId="match-judges" />}
       </div>
+      {match.status !== "finished" && <MatchVideo value={video} onChange={setVideo} />}
       <MatchQuestions match={match} editable={!locked} />
       <button type="button" className="btn btn-primary self-start" onClick={save} data-testid="match-save-button">حفظ</button>
     </Modal>

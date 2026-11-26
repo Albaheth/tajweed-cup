@@ -1,7 +1,7 @@
 import { RichText } from "@/components/RichText";
 import { TYPE_LABEL, initial } from "@/lib/fmt";
 import { useCountdown, STATUS_LABEL, VERDICT_LABEL } from "@/lib/live";
-import { VideoTile, MediaToggles, MicEnforcer } from "@/components/live/LiveVideo";
+import { VideoTile, MediaToggles, MicEnforcer, MeetPanel, isMeet } from "@/components/live/LiveVideo";
 import { AnswerWidget, AnswerText } from "@/components/live/AnswerWidget";
 import { TopBar, TimerRing, Celebration, PauseBanner, G, GOLD } from "@/components/live/LiveBits";
 
@@ -21,9 +21,19 @@ function TeamCol({ st, side, self }) {
   const cel = st.celebrate && st.celebrate.side === side && !st.celebrate.final;
   const [label, bg, fg] = st.question ? chipFor(st, side) : ["بانتظار السؤال", "#F1F4F2", "#2B332F"];
   const frame = cel ? "linear-gradient(135deg, #F0CF7A, #16A37A)" : side === "a" ? G : GOLD;
+  const meet = isMeet(st);
   return (
     <div className="w-[330px] flex flex-col gap-3.5 shrink-0" data-testid={`team-col-${side}`}>
-      <div className="h-[500px] rounded-[30px] p-1 transition-shadow" style={{ background: frame, boxShadow: cel ? "0 0 0 8px rgba(240,207,122,0.35), 0 0 60px rgba(240,207,122,0.6)" : "none" }}>
+      <div className={`${meet ? "h-[230px]" : "h-[500px]"} rounded-[30px] p-1 transition-shadow`} style={{ background: frame, boxShadow: cel ? "0 0 0 8px rgba(240,207,122,0.35), 0 0 60px rgba(240,207,122,0.6)" : "none" }}>
+        {meet ? (
+          // في وضع جوجل ميت: بطاقة الفريق بدل مربع الفيديو، ويبقى توهج الاحتفال حولها
+          <div className="w-full h-full rounded-[26px] bg-white flex flex-col items-center justify-center gap-2.5 text-center px-4" data-testid={`team-card-${side}`}>
+            <span className="w-16 h-16 rounded-[20px] grid place-items-center font-extrabold text-3xl" style={{ background: side === "a" ? G : GOLD, color: side === "a" ? "#fff" : "#101412" }}>{initial(school?.name)}</span>
+            <span className="block font-extrabold text-xl leading-snug">{school?.name}</span>
+            <span className="text-sm text-[#5B6660]">{school?.governorate}</span>
+            {!st.online[side] && <span className="chip chip-gray">غير متصل</span>}
+          </div>
+        ) : (
         <VideoTile match={(id) => id === `school-${side}`} offline={!st.online[side]} testId={`video-${side}`}>
           {self && <MediaToggles muted={st.muted[side]} />}
           {!self && st.muted[side] && <span className="absolute top-3.5 right-3.5 text-xs text-white bg-[#E5484D] px-2.5 py-1 rounded-full">مكتوم</span>}
@@ -32,6 +42,7 @@ function TeamCol({ st, side, self }) {
             <span><span className="block font-bold">{school?.name}</span><span className="text-xs text-[#5B6660]">{school?.governorate}</span></span>
           </div>
         </VideoTile>
+        )}
       </div>
       <div className="bg-white rounded-[20px] px-4 py-3.5 shadow-[0_10px_26px_rgba(16,40,30,0.06)]">
         <div className="flex justify-between items-center"><span className="text-sm text-[#5B6660]">حالة الإجابة</span><span className="text-[13px] font-bold px-3 py-1 rounded-full" style={{ background: bg, color: fg }} data-testid={`status-${side}`}>{label}</span></div>
@@ -95,11 +106,17 @@ export function RoomStage({ st, role, value, onChange, onSubmit }) {
       <div className="relative flex gap-6 px-6 pt-[22px] pb-8">
         <TeamCol st={st} side="a" self={role === "a"} />
         <div className="flex-1 min-w-0 flex flex-col items-center gap-3.5">
+          {isMeet(st) ? (
+            <div className="w-full rounded-[30px] p-1 shadow-[0_14px_30px_rgba(201,150,46,0.25)]" style={{ background: GOLD }}>
+              <MeetPanel video={st.video} className="h-[300px]" note={role === "display" ? "شاشة العرض: اكتم الميكروفون والكاميرا في نافذة ميت حتى لا يتكرر الصوت." : undefined} />
+            </div>
+          ) : (
           <div className="w-[230px] h-[116px] rounded-[22px] p-[3px] shadow-[0_14px_30px_rgba(201,150,46,0.25)]" style={{ background: GOLD }}>
             <VideoTile match={(id) => id.startsWith("judge-")} small pair={false} testId="video-judge">
               <span className="absolute bottom-2 right-2.5 text-xs font-semibold text-[#101412] bg-[#F0CF7A] px-2.5 py-0.5 rounded-full">لجنة التحكيم</span>
             </VideoTile>
           </div>
+          )}
           <QuestionCard st={st} role={role} value={value} onChange={onChange} onSubmit={onSubmit} />
           <div className="flex gap-2" data-testid="question-dots">
             {(st.dots || []).map((d, i) => (
