@@ -17,6 +17,7 @@ export const ChangesTable = ({ changes = [] }) => (
         <span className="line-through text-[#8A938E]">{fmtDateTime(c.old)}</span>
         <Icon name="arrow" size={14} />
         <span className="font-bold text-[#0B5E45]">{fmtDateTime(c.new)}</span>
+        {c.slots?.length > 1 && <span className="text-xs text-[#8A6216]">ثم {c.slots.slice(1).map(fmtDateTime).join("، ")}</span>}
       </div>
     ))}
     {!changes.length && <div className="text-sm text-[#5B6660]">لا توجد جولات غير ملعوبة لتغيير مواعيدها</div>}
@@ -42,7 +43,7 @@ function ListInput({ type, items, onAdd, onRemove, testId, placeholder }) {
 
 export function SchedulePattern({ initial }) {
   const qc = useQueryClient();
-  const [f, setF] = useState(initial);
+  const [f, setF] = useState({ per_slot: 0, ...initial });
   const [preview, setPreview] = useState(null);
   const toggleDay = (d) => setF({ ...f, weekdays: f.weekdays.includes(d) ? f.weekdays.filter((x) => x !== d) : [...f.weekdays, d].sort() });
   const save = async () => {
@@ -92,7 +93,17 @@ export function SchedulePattern({ initial }) {
           <ListInput type="date" items={f.holidays} testId="pattern-holiday" onAdd={(v) => setF({ ...f, holidays: [...new Set([...f.holidays, v])].sort() })} onRemove={(v) => setF({ ...f, holidays: f.holidays.filter((x) => x !== v) })} />
         </div>
       </div>
-      <div className="text-xs text-[#5B6660]">وقت واحد = جولة في اليوم، وعدة أوقات = أكثر من جولة في اليوم نفسه. مباريات الجولة الواحدة تُقام في الوقت نفسه، كل منها في غرفة مستقلة.</div>
+      <div className="flex items-center gap-4 bg-[#F7F9F8] rounded-2xl px-4 py-3" data-testid="pattern-per-slot">
+        <span className="font-bold text-sm">عدد المباريات في كل موعد</span>
+        <div className="flex gap-1.5">
+          {[0, 1, 2, 3, 4].map((k) => (
+            <button key={k} type="button" onClick={() => setF({ ...f, per_slot: k })} data-testid={`per-slot-${k}`}
+              className="border-0 cursor-pointer rounded-xl px-3.5 py-2 text-sm" style={(f.per_slot || 0) === k ? { background: "linear-gradient(135deg, #0B5E45, #16A37A)", color: "#fff", fontWeight: 700 } : { background: "#fff" }}>{k === 0 ? "كل مباريات الجولة" : k}</button>
+          ))}
+        </div>
+        <span className="text-xs text-[#5B6660] flex-1">مثال: 2 مع وقت واحد في اليوم = مباراتان في اليوم، فتمتد جولة الأربع مباريات على يومين من أيام النسق</span>
+      </div>
+      <div className="text-xs text-[#5B6660]">وقت واحد = موعد واحد في اليوم، وعدة أوقات = أكثر من موعد في اليوم نفسه. المباريات التي في موعد واحد تُقام في الوقت نفسه، كل منها في غرفة مستقلة. وبعد تغيير العدد اضغط «معاينة وتطبيق النسق» لتتوزع المواعيد.</div>
       <Modal open={!!preview} onClose={() => setPreview(null)} title="المواعيد الجديدة" sub="تتغير الجولات غير الملعوبة فقط، ولا تُمس أي مباراة انتهت" testId="apply-pattern-modal">
         <ChangesTable changes={preview || []} />
         <button type="button" className="btn btn-primary self-start" onClick={confirm} disabled={!preview?.length} data-testid="apply-pattern-confirm">تأكيد وحفظ</button>
