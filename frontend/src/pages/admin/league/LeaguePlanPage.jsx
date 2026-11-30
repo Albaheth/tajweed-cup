@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, errMsg } from "@/lib/api";
 import { Modal } from "@/components/Modal";
+import { Bracket } from "@/components/Bracket";
 import { GRADS, QUESTION_MODES } from "@/lib/fmt";
 import { PageHeader } from "@/components/DashLayout";
 import { Icon } from "@/components/Icon";
@@ -102,9 +103,19 @@ export default function LeaguePlanPage() {
   const save = useSettingsSave();
   useEffect(() => { if (settings) setS(settings); }, [settings]);
   const total = rounds.reduce((a, r) => a + r.matches.length, 0);
+  const isBracket = rounds.some((r) => r.matches.some((m) => m.bracket));
+  const qc = useQueryClient();
+  const swap = async (a, b) => {
+    if (a.mid === b.mid && a.side === b.side) return;
+    try {
+      await api.post("/bracket/swap", { match_a: a.mid, side_a: a.side, match_b: b.mid, side_b: b.side });
+      toast.success("بُدّل مكانا المدرستين");
+      qc.invalidateQueries();
+    } catch (e) { toast.error(errMsg(e)); }
+  };
   return (
     <>
-      <PageHeader title="خطة الدوري والمدارس" sub="دوري نقاط: تلتقي كل مدرسة بجميع المدارس، ولكل مدرسة مركز في الترتيب النهائي"
+      <PageHeader title="خطة الدوري والمدارس" sub={isBracket ? "تصفيات: الفائز يلاقي الفائز والخاسر يلاقي الخاسر حتى تُحسم كل المراكز" : "دوري نقاط: تلتقي كل مدرسة بجميع المدارس، ولكل مدرسة مركز في الترتيب النهائي"}
         actions={<button type="button" className="btn btn-primary" onClick={() => save(s)} disabled={!s} data-testid="save-settings-button">حفظ الإعدادات</button>} />
       <QuestionAlerts />
       {s && <SettingsGrid s={s} set={(k, v) => setS((p) => ({ ...p, [k]: v }))} modes={QUESTION_MODES} />}
@@ -116,6 +127,13 @@ export default function LeaguePlanPage() {
         </div>
         <div className="grid grid-cols-5 gap-3.5">{schools.map((x, i) => <SchoolCard key={x.id} s={x} i={i} onEdit={ed.edit} />)}<AddSchoolCard onClick={ed.add} /></div>
       </section>
+      {isBracket && (
+        <section data-testid="bracket-section">
+          <div className="flex items-center gap-3 mb-3.5"><Tile grad={GRADS[0]} size={40} radius={12}><Icon name="trophy" color="#fff" /></Tile>
+            <div><h2 className="text-2xl font-extrabold m-0">شجرة التصفيات</h2><div className="text-sm text-[#5B6660]">تمتلئ المباريات التالية تلقائياً بعد اعتماد كل نتيجة</div></div></div>
+          <Bracket rounds={rounds} standings={standings} editable onSwap={swap} />
+        </section>
+      )}
       <section>
         <div className="flex justify-between items-center mb-3.5">
           <div className="flex items-center gap-3"><Tile grad={GRADS[1]} size={40} radius={12}><Icon name="calendar" color="#fff" /></Tile>

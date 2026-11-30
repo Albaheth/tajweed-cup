@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { fmtDate, fmtTime, shortName, ROUND_STATE, num, GRADS } from "@/lib/fmt";
+import { fmtDate, fmtTime, shortName, sideName, sidePending, ROUND_STATE, num, GRADS } from "@/lib/fmt";
 import { Icon } from "./Icon";
 import { RichText } from "./RichText";
 
@@ -15,14 +15,15 @@ const MatchScore = ({ m }) => {
         <span className={`chip ${done ? "chip-mint" : "chip-gray"}`}>{done ? "انتهت" : "مجدولة"}</span>
       </div>
       <div className="flex items-center justify-between mt-4 gap-2">
-        <span className="font-bold text-[17px]">{shortName(m.school_a?.name)}</span>
+        <span className={sidePending(m, "a") ? "text-[14px] font-semibold text-[#8A938E]" : "font-bold text-[17px]"}>{sideName(m, "a")}</span>
         {done ? (
           <span className="text-[26px] font-extrabold whitespace-nowrap"><span style={{ color: cA }}>{num(m.score_a)}</span><span className="text-[#C9962E]"> – </span><span style={{ color: cB }}>{num(m.score_b)}</span></span>
         ) : (
           <span className="w-9 h-9 rounded-xl grid place-items-center text-[13px] font-bold shrink-0" style={{ background: GRADS[1] }}>ضد</span>
         )}
-        <span className="font-bold text-[17px]">{shortName(m.school_b?.name)}</span>
+        <span className={sidePending(m, "b") ? "text-[14px] font-semibold text-[#8A938E]" : "font-bold text-[17px]"}>{sideName(m, "b")}</span>
       </div>
+      {m.stage && <div className="mt-3 text-[12.5px] font-semibold text-[#8A6216]">المباراة {m.no} · {m.stage}</div>}
     </div>
   );
 };
@@ -66,10 +67,11 @@ export const RoundCard = ({ r, onMatchClick, actions }) => {
       <div className="text-[13px] text-[#5B6660] mt-0.5 mb-2">{fmtDate(r.date)} · {fmtTime(r.date)}</div>
       {r.matches.map((m) => (
         <button key={m.id} type="button" disabled={!onMatchClick} onClick={() => onMatchClick?.(m)} data-testid={`match-row-${m.id}`}
-          className="w-full flex justify-between items-center text-sm py-1.5 border-0 border-t border-solid border-[#F0F3F1] bg-transparent cursor-pointer disabled:cursor-default hover:bg-[#F7F9F8] rounded-md px-1 transition-colors">
-          <span className="font-semibold">{shortName(m.school_a?.name)}</span>
-          {m.status === "finished" ? <span className="text-xs font-extrabold text-[#0B5E45]">{num(m.score_a)} – {num(m.score_b)}</span> : <span className="text-xs text-[#8A6216] font-bold">ضد</span>}
-          <span className="font-semibold">{shortName(m.school_b?.name)}</span>
+          className="w-full flex justify-between items-center gap-1 text-sm py-1.5 border-0 border-t border-solid border-[#F0F3F1] bg-transparent cursor-pointer disabled:cursor-default hover:bg-[#F7F9F8] rounded-md px-1 transition-colors">
+          {m.no && <span className="text-[11px] font-bold text-[#8A6216] w-7 text-right shrink-0">م{m.no}</span>}
+          <span className={`flex-1 text-right ${sidePending(m, "a") ? "text-[11.5px] text-[#8A938E]" : "font-semibold"}`}>{sideName(m, "a")}</span>
+          {m.status === "finished" ? <span className="text-xs font-extrabold text-[#0B5E45] px-1.5 shrink-0">{num(m.score_a)} – {num(m.score_b)}</span> : <span className="text-xs text-[#8A6216] font-bold px-1.5 shrink-0">ضد</span>}
+          <span className={`flex-1 text-left ${sidePending(m, "b") ? "text-[11.5px] text-[#8A938E]" : "font-semibold"}`}>{sideName(m, "b")}</span>
         </button>
       ))}
       {r.byes?.length > 0 && <div className="text-xs text-[#5B6660] pt-2 border-t border-[#F0F3F1]">استراحة: {r.byes.map((b) => shortName(b.name)).join("، ")}</div>}

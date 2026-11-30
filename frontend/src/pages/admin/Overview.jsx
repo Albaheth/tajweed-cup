@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { fmtDateTime, shortName, GRADS } from "@/lib/fmt";
+import { fmtDateTime, shortName, sideName, GRADS } from "@/lib/fmt";
 import { PageHeader, Stagger } from "@/components/DashLayout";
 import { Icon } from "@/components/Icon";
 import { Tile, AnimatedNumber, StarPattern } from "@/components/Brand";
@@ -39,7 +39,7 @@ export default function Overview() {
           <div className="relative text-[15px] text-[#F0CF7A] font-semibold">المباراة القادمة {nm ? `· الجولة ${nm.round}` : ""}</div>
           {nm ? (
             <>
-              <div className="relative flex items-center gap-4 mt-2.5"><span className="text-[40px] font-extrabold">{shortName(nm.school_a?.name)}</span><span className="w-11 h-11 rounded-[14px] grid place-items-center font-extrabold text-[15px] text-[#101412]" style={{ background: GRADS[1] }}>ضد</span><span className="text-[40px] font-extrabold">{shortName(nm.school_b?.name)}</span></div>
+              <div className="relative flex items-center gap-4 mt-2.5"><span className="text-[40px] font-extrabold">{sideName(nm, "a")}</span><span className="w-11 h-11 rounded-[14px] grid place-items-center font-extrabold text-[15px] text-[#101412]" style={{ background: GRADS[1] }}>ضد</span><span className="text-[40px] font-extrabold">{sideName(nm, "b")}</span></div>
               <div className="relative text-base text-[#CDEBDD] mt-1">{fmtDateTime(nm.scheduled_at)}</div>
             </>
           ) : <div className="relative text-2xl font-bold mt-3">لا توجد مباريات قادمة</div>}

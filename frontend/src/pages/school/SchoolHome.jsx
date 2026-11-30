@@ -39,8 +39,8 @@ function NextMatch({ nm, me, qpm }) {
         <>
           <div className="relative flex justify-between items-center">
             <div>
-              <div className="text-[15px] text-[#F0CF7A] font-semibold">مباراتكم القادمة · الجولة {nm.round}</div>
-              <div className="flex items-center gap-4 mt-2.5"><span className="text-[40px] font-extrabold">{shortName(me)}</span><span className="w-11 h-11 rounded-[14px] grid place-items-center font-extrabold text-[15px] text-[#101412]" style={{ background: GRADS[1] }}>ضد</span><span className="text-[40px] font-extrabold">{shortName(nm.opponent?.name)}</span></div>
+              <div className="text-[15px] text-[#F0CF7A] font-semibold">مباراتكم القادمة · الجولة {nm.round}{nm.stage ? ` · ${nm.stage}` : ""}</div>
+              <div className="flex items-center gap-4 mt-2.5"><span className="text-[40px] font-extrabold">{shortName(me)}</span><span className="w-11 h-11 rounded-[14px] grid place-items-center font-extrabold text-[15px] text-[#101412]" style={{ background: GRADS[1] }}>ضد</span>{nm.opponent ? <span className="text-[40px] font-extrabold">{shortName(nm.opponent.name)}</span> : <span className="text-[22px] font-bold text-[#CDEBDD]">{nm.opponent_slot || "يُحدد لاحقاً"}</span>}</div>
               <div className="text-base text-[#CDEBDD] mt-1">{fmtDateTime(nm.scheduled_at)} · {qpm} أسئلة</div>
             </div>
             <div className="flex gap-2.5" data-testid="countdown">

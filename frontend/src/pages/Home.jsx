@@ -3,10 +3,11 @@ import { motion } from "framer-motion";
 import { useQuery } from "@tanstack/react-query";
 import { api, fileUrl } from "@/lib/api";
 import { useAuth, homeFor } from "@/lib/auth";
-import { fmtDateTime, shortName, MEDALS, GRADS } from "@/lib/fmt";
+import { fmtDateTime, shortName, sideName, MEDALS, GRADS } from "@/lib/fmt";
 import { Icon } from "@/components/Icon";
 import { Halos, LogoTiles, StarPattern, AnimatedNumber } from "@/components/Brand";
 import { StandingsTable } from "@/components/StandingsTable";
+import { Bracket } from "@/components/Bracket";
 import { RoundsTabs, NewsList } from "@/components/League";
 
 const FEATURES = [["مباريات مباشرة بالصوت والصورة", "video"], ["ستة أنواع من الأسئلة التفاعلية", "quiz"], ["ترتيب يتحدّث بعد كل مباراة", "chart"]];
@@ -63,7 +64,7 @@ const PhotoFrame = ({ data }) => {
         <motion.div initial={{ opacity: 0, y: -16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}
           className="absolute top-0 right-0 w-[300px] bg-white/90 backdrop-blur-md rounded-[24px] px-5 py-[18px] shadow-[0_24px_50px_rgba(16,40,30,0.16)]" data-testid="hero-next-match-card">
           <div className="flex justify-between items-center"><span className="text-sm text-[#5B6660]">المباراة القادمة</span><span className="chip chip-mint">الجولة {nm.round}</span></div>
-          <div className="flex items-center justify-between mt-3"><span className="text-xl font-bold">{shortName(nm.school_a?.name)}</span><span className="w-9 h-9 rounded-xl grid place-items-center text-[13px] font-bold" style={{ background: GRADS[1] }}>ضد</span><span className="text-xl font-bold">{shortName(nm.school_b?.name)}</span></div>
+          <div className="flex items-center justify-between mt-3"><span className="text-xl font-bold">{sideName(nm, "a")}</span><span className="w-9 h-9 rounded-xl grid place-items-center text-[13px] font-bold" style={{ background: GRADS[1] }}>ضد</span><span className="text-xl font-bold">{sideName(nm, "b")}</span></div>
           <div className="text-[13px] text-[#5B6660] mt-2">{fmtDateTime(nm.scheduled_at)}</div>
         </motion.div>
       )}
@@ -141,6 +142,7 @@ export default function Home() {
   const { data } = useQuery({ queryKey: ["public-home"], queryFn: () => api.get("/public/home").then((r) => r.data) });
   const after = data?.last_finished_round;
   const defaultRound = data?.rounds?.find((r) => r.state === "upcoming")?.round || after || 1;
+  const isBracket = (data?.rounds || []).some((r) => r.matches.some((m) => m.bracket));
   return (
     <div id="top" dir="rtl" className="relative overflow-hidden bg-[#F4F7F5] min-w-[1280px]" data-testid="public-home">
       <Halos />
@@ -151,7 +153,7 @@ export default function Home() {
         <div className="flex-1">
           <div className="flex justify-between items-end mb-[18px]">
             <div><h2 className="text-[40px] font-extrabold m-0 leading-tight">جدول الترتيب</h2><div className="text-base text-[#5B6660]">لا أحد مغلوب في العلم، ولكل مدرسة مركزها{after ? ` · بعد الجولة ${ROUND_WORDS[after] || after}` : ""}</div></div>
-            <span className="text-sm text-[#5B6660] bg-white px-4 py-2 rounded-full">نقاط الدوري ← نقاط الأسئلة ← المواجهة المباشرة</span>
+            <span className="text-sm text-[#5B6660] bg-white px-4 py-2 rounded-full">{isBracket ? "مسار التصفيات ← نقاط الدوري ← نقاط الأسئلة" : "نقاط الدوري ← نقاط الأسئلة ← المواجهة المباشرة"}</span>
           </div>
           <StandingsTable rows={data?.standings || []} />
         </div>
@@ -160,6 +162,13 @@ export default function Home() {
           <NewsList items={(data?.news || []).slice(0, 4)} />
         </aside>
       </section>
+      {isBracket && (
+        <section id="bracket" className="relative px-20 pt-16" data-testid="public-bracket">
+          <h2 className="text-[40px] font-extrabold m-0 leading-tight">شجرة التصفيات</h2>
+          <div className="text-base text-[#5B6660] mb-5">الفائز يلاقي الفائز والخاسر يلاقي الخاسر، وتُحسم المراكز كلها في الجولة الأخيرة</div>
+          <Bracket rounds={data?.rounds || []} standings={data?.standings || []} />
+        </section>
+      )}
       <div id="rounds" className="relative px-20 pt-16 pb-[72px]"><RoundsTabs rounds={data?.rounds || []} defaultRound={defaultRound} /></div>
       <Footer />
     </div>

@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, errMsg } from "@/lib/api";
 import { fmtDateTime } from "@/lib/fmt";
@@ -103,28 +103,45 @@ export function SchedulePattern({ initial }) {
 
 export function GenerateModal({ open, onClose }) {
   const qc = useQueryClient();
+  const { data: settings } = useQuery({ queryKey: ["settings"], queryFn: () => api.get("/league/settings").then((r) => r.data) });
+  const [system, setSystem] = useState("placement");
   const [mode, setMode] = useState("append");
   const [busy, setBusy] = useState(false);
+  useEffect(() => { if (open && settings?.system) setSystem(settings.system); }, [open, settings?.system]);
   const go = async () => {
     setBusy(true);
     try {
-      const { data } = await api.post("/league/generate", { mode });
-      toast.success(data.created ? `أُضيفت ${data.created} مباراة` : "الجدول مكتمل، لا توجد مباريات ناقصة");
+      const { data } = await api.post("/league/generate", { mode: system === "placement" ? "rebuild" : mode, system });
+      toast.success(system === "placement" ? `أُجريت القرعة: ${data.created} مباراة في شجرة التصفيات` : data.created ? `أُضيفت ${data.created} مباراة` : "الجدول مكتمل، لا توجد مباريات ناقصة");
       qc.invalidateQueries();
       onClose();
     } catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
   };
-  const opt = (k, title, desc) => (
-    <button type="button" onClick={() => setMode(k)} data-testid={`gen-mode-${k}`} className="text-right rounded-2xl p-4 border-0 cursor-pointer transition-shadow"
-      style={{ background: mode === k ? "#F2FAF6" : "#F7F9F8", boxShadow: mode === k ? "inset 0 0 0 2px #16A37A" : "none" }}>
+  const tile = (active, onClick, title, desc, tid) => (
+    <button type="button" onClick={onClick} data-testid={tid} className="text-right rounded-2xl p-4 border-0 cursor-pointer transition-shadow"
+      style={{ background: active ? "#F2FAF6" : "#F7F9F8", boxShadow: active ? "inset 0 0 0 2px #16A37A" : "none" }}>
       <div className="font-bold">{title}</div><div className="text-sm text-[#5B6660]">{desc}</div>
     </button>
   );
   return (
     <Modal open={open} onClose={onClose} title="توليد الجدول" sub="لا تُحذف أي مباراة انتهت أو نتيجتها أبداً، وتُحفظ نسخة احتياطية تلقائياً قبل التنفيذ" testId="generate-modal">
-      {opt("append", "إضافة المباريات الناقصة فقط", "للمدارس المضافة أثناء الدوري: تُولَّد مبارياتها ضد الجميع في الجولات القادمة أو في جولات جديدة")}
-      {opt("rebuild", "إعادة بناء الجولات غير الملعوبة", "تُعاد قرعة المباريات غير الملعوبة كلها وفق نسق الجدولة")}
-      <button type="button" className="btn btn-gold self-start" disabled={busy} onClick={go} data-testid="gen-confirm-button"><Icon name="refresh" />{busy ? "جارٍ التوليد…" : "تنفيذ"}</button>
+      <div className="text-sm font-bold text-[#5B6660]">نظام المسابقة</div>
+      <div className="grid grid-cols-2 gap-2">
+        {tile(system === "placement", () => setSystem("placement"), "تصفيات", "الفائز يلاقي الفائز والخاسر يلاقي الخاسر حتى تُحسم كل المراكز", "gen-system-placement")}
+        {tile(system === "round_robin", () => setSystem("round_robin"), "دوري نقاط", "كل مدرسة تلاقي الجميع، والترتيب بالنقاط", "gen-system-round_robin")}
+      </div>
+      {system === "placement" ? (
+        <div className="rounded-2xl bg-[#FBF1DA] text-[#6B5320] p-4 text-sm leading-7" data-testid="gen-placement-info">
+          تُجرى قرعة عشوائية للجولة الأولى، وتُبنى شجرة التصفيات كاملة: 8 مدارس = 3 جولات و12 مباراة، و4 مدارس = جولتان و4 مباريات، و16 مدرسة = 4 جولات و32 مباراة.
+          يلزم أن يكون عدد المدارس المفعّلة 4 أو 8 أو 16، وألا يكون في الجدول مباريات بدأت أو انتهت. وبعد القرعة يمكنك تبديل أماكن المدارس في الجولة الأولى.
+        </div>
+      ) : (
+        <>
+          {tile(mode === "append", () => setMode("append"), "إضافة المباريات الناقصة فقط", "للمدارس المضافة أثناء الدوري: تُولَّد مبارياتها ضد الجميع في الجولات القادمة أو في جولات جديدة", "gen-mode-append")}
+          {tile(mode === "rebuild", () => setMode("rebuild"), "إعادة بناء الجولات غير الملعوبة", "تُعاد قرعة المباريات غير الملعوبة كلها وفق نسق الجدولة", "gen-mode-rebuild")}
+        </>
+      )}
+      <button type="button" className="btn btn-gold self-start" disabled={busy} onClick={go} data-testid="gen-confirm-button"><Icon name="refresh" />{busy ? "جارٍ التوليد…" : system === "placement" ? "إجراء القرعة" : "تنفيذ"}</button>
     </Modal>
   );
 }

@@ -1,4 +1,5 @@
 import os
+from typing import Optional
 import uuid
 import secrets
 from functools import cmp_to_key
@@ -138,6 +139,71 @@ def round_robin(ids: list) -> list:
     return rounds
 
 
+def teams(m: dict) -> set:
+    """المدرستان المعروفتان في المباراة؛ في التصفيات قد يكون أحد الطرفين لم يتحدد بعد."""
+    return {x for x in (m.get("school_a_id"), m.get("school_b_id")) if x}
+
+
+# ---------- التصفيات (تحديد المراكز) ----------
+PLACEMENT_SIZES = (4, 8, 16)
+
+
+def build_placement(ids: list) -> list:
+    """شجرة تصفيات تحدد كل المراكز: الفائزون يلتقون بالفائزين والخاسرون بالخاسرين
+    حتى تُحسم المراكز من 1 إلى n. تُعيد قائمة مباريات مرقّمة بترتيب اللعب."""
+    n, out, no = len(ids), [], 0
+    first = []
+    for i in range(n // 2):
+        no += 1
+        first.append(no)
+        out.append({"no": no, "round": 1, "a": ids[2 * i], "b": ids[2 * i + 1], "feed_a": None, "feed_b": None, "group": [1, n]})
+    cur, rnd = [(1, n, first)], 1
+    while cur[0][1] - cur[0][0] + 1 > 2:
+        rnd += 1
+        nxt = []
+        for lo, hi, ms in cur:
+            half = (hi - lo + 1) // 2
+            for take, glo, ghi in (("winner", lo, lo + half - 1), ("loser", lo + half, hi)):
+                nm = []
+                for j in range(0, len(ms), 2):
+                    no += 1
+                    nm.append(no)
+                    out.append({"no": no, "round": rnd, "a": None, "b": None, "group": [glo, ghi],
+                                "feed_a": {"no": ms[j], "take": take}, "feed_b": {"no": ms[j + 1], "take": take}})
+                nxt.append((glo, ghi, nm))
+        cur = nxt
+    return out
+
+
+def slot_label(feed: Optional[dict]) -> Optional[str]:
+    if not feed:
+        return None
+    return f"{'الفائز' if feed['take'] == 'winner' else 'الخاسر'} من المباراة {feed['no']}"
+
+
+def stage_label(group: list) -> str:
+    lo, hi = group
+    if hi - lo == 1:
+        return "النهائي: المركزان الأول والثاني" if lo == 1 else f"تحديد المركزين {lo} و{hi}"
+    return f"مسار المراكز {lo}–{hi}"
+
+
+def placement_ranges(matches: list, ids: list) -> dict:
+    """لكل مدرسة: أفضل مركز وأدنى مركز ما زالت تتنافس عليهما، بحسب آخر مباراة منتهية لها."""
+    n = len(ids)
+    rng = {sid: [1, n] for sid in ids}
+    for m in sorted((x for x in matches if x.get("bracket") and x["status"] == "finished"), key=lambda x: x["bracket"]["no"]):
+        lo, hi = m["bracket"]["group"]
+        w = winner_of(m)
+        if not w:
+            continue
+        half = (hi - lo + 1) // 2
+        for sid in teams(m):
+            if sid in rng:
+                rng[sid] = [lo, lo + half - 1] if sid == w else [lo + half, hi]
+    return rng
+
+
 def winner_of(m: dict):
     if m.get("winner_id"):
         return m["winner_id"]
@@ -182,6 +248,16 @@ async def compute_standings() -> list:
             return hy - hx
         return (x["name"] > y["name"]) - (x["name"] < y["name"])
 
+    if s.get("system") == "placement":
+        bracket = [m for m in finished if m.get("bracket")]
+        if bracket or await db.matches.count_documents({"bracket": {"$exists": True}}):
+            ids = [x["id"] for x in table.values() if x["active"]]
+            rng = placement_ranges(bracket, ids)
+            for x in table.values():
+                x["range"] = rng.get(x["id"])
+            base = cmp
+            # الترتيب يتبع شجرة التصفيات أولاً، ثم النقاط داخل المسار الواحد
+            cmp = lambda x, y: ((x["range"] or [99, 99]) > (y["range"] or [99, 99])) - ((x["range"] or [99, 99]) < (y["range"] or [99, 99])) or base(x, y)
     rows = sorted(table.values(), key=cmp_to_key(cmp))
     for i, r in enumerate(rows):
         r["position"] = i + 1
@@ -196,11 +272,17 @@ async def rounds_view() -> list:
     for m in matches:
         m["school_a"] = schools.get(m["school_a_id"])
         m["school_b"] = schools.get(m["school_b_id"])
+        if m.get("bracket"):
+            b = m["bracket"]
+            m["no"], m["stage"] = b["no"], stage_label(b["group"])
+            m["slot_a"], m["slot_b"] = slot_label(b.get("feed_a")), slot_label(b.get("feed_b"))
         by_round.setdefault(m["round"], []).append(m)
     out, next_marked = [], False
     for r in sorted(by_round):
         ms = by_round[r]
-        playing = {x for m in ms for x in (m["school_a_id"], m["school_b_id"])}
+        playing = {x for m in ms for x in teams(m)}
+        if any(m.get("bracket") for m in ms):
+            ms.sort(key=lambda m: m["bracket"]["no"])
         done = all(m["status"] == "finished" for m in ms)
         state = "finished" if done else ("upcoming" if not next_marked else "scheduled")
         if not done:

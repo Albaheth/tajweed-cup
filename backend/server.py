@@ -431,6 +431,11 @@ async def my_dashboard(user: dict = Depends(school_dep)):
         item = {"id": m["id"], "round": m["round"], "scheduled_at": m["scheduled_at"], "status": m["status"], "opponent": opp,
                 "my_score": m["score_a"] if mine_a else m["score_b"], "opp_score": m["score_b"] if mine_a else m["score_a"],
                 "won": m.get("winner_id") == sid}
+        if m.get("bracket"):
+            from core import slot_label, stage_label
+            item["stage"] = stage_label(m["bracket"]["group"])
+            if not opp:
+                item["opponent_slot"] = slot_label(m["bracket"].get("feed_b" if mine_a else "feed_a"))
         if m["status"] == "finished":
             results.append(item)
         elif not nxt:
@@ -455,8 +460,8 @@ class SettingsIn(BaseModel):
 
 class MatchIn(BaseModel):
     round: int
-    school_a_id: str
-    school_b_id: str
+    school_a_id: Optional[str] = None
+    school_b_id: Optional[str] = None
     date: str
     time: str
     status: str = "scheduled"
@@ -502,6 +507,14 @@ async def update_match(mid: str, body: MatchIn, _: dict = Depends(admin_dep)):
         raise HTTPException(404, "المباراة غير موجودة")
     if current["status"] != "scheduled":
         raise HTTPException(400, "مباراة بدأت أو انتهت ولا يمكن تعديلها أو حذف نتيجتها")
+    bracket = bool(current.get("bracket"))
+    if bracket:
+        # في التصفيات يحدد المسارُ طرفي المباراة وجولتها، ولا يُغيَّران من هنا
+        body.round, body.school_a_id, body.school_b_id = current["round"], current.get("school_a_id"), current.get("school_b_id")
+        if body.status == "finished" and not (body.school_a_id and body.school_b_id):
+            raise HTTPException(400, "لم يتحدد طرفا المباراة بعد، فلا يمكن تسجيل نتيجتها")
+    elif not (body.school_a_id and body.school_b_id):
+        raise HTTPException(400, "اختر المدرستين")
     if body.school_a_id == body.school_b_id:
         raise HTTPException(400, "لا يمكن أن تلتقي المدرسة بنفسها")
     if body.status not in ("scheduled", "finished"):
@@ -509,13 +522,14 @@ async def update_match(mid: str, body: MatchIn, _: dict = Depends(admin_dep)):
     if body.status == "finished" and body.score_a == body.score_b:
         raise HTTPException(400, "لا يوجد تعادل نهائي، يجب أن يتقدم فريق بأسئلة ترجيحية")
     ids = [body.school_a_id, body.school_b_id]
-    if await db.schools.count_documents({"id": {"$in": ids}, "active": {"$ne": False}}) != 2:
-        raise HTTPException(400, "إحدى المدرستين غير مفعّلة")
-    others = {"id": {"$ne": mid}}
-    if await db.matches.find_one({**others, "round": body.round, "$or": [{"school_a_id": {"$in": ids}}, {"school_b_id": {"$in": ids}}]}):
-        raise HTTPException(400, "إحدى المدرستين لها مباراة أخرى في هذه الجولة")
-    if await db.matches.find_one({**others, "$or": [{"school_a_id": ids[0], "school_b_id": ids[1]}, {"school_a_id": ids[1], "school_b_id": ids[0]}]}):
-        raise HTTPException(400, "هذه المواجهة موجودة مسبقاً في الجدول")
+    if not bracket:
+        if await db.schools.count_documents({"id": {"$in": ids}, "active": {"$ne": False}}) != 2:
+            raise HTTPException(400, "إحدى المدرستين غير مفعّلة")
+        others = {"id": {"$ne": mid}}
+        if await db.matches.find_one({**others, "round": body.round, "$or": [{"school_a_id": {"$in": ids}}, {"school_b_id": {"$in": ids}}]}):
+            raise HTTPException(400, "إحدى المدرستين لها مباراة أخرى في هذه الجولة")
+        if await db.matches.find_one({**others, "$or": [{"school_a_id": ids[0], "school_b_id": ids[1]}, {"school_a_id": ids[1], "school_b_id": ids[0]}]}):
+            raise HTTPException(400, "هذه المواجهة موجودة مسبقاً في الجدول")
     try:
         when = local_to_utc_iso(body.date, body.time)
     except ValueError:
@@ -534,6 +548,8 @@ async def update_match(mid: str, body: MatchIn, _: dict = Depends(admin_dep)):
     await db.matches.update_one({"id": mid}, {"$set": upd})
     if body.status == "finished":
         await record_usage({**current, **upd})
+        from schedule import advance
+        await advance({**current, **upd})
     await ensure_rounds()
     return {"ok": True}
 

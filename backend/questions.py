@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from core import db, new_id, now_iso, require, get_settings, clean, ADMIN_ROLES, STAFF_ROLES, NO_ID
+from core import db, new_id, now_iso, require, get_settings, clean, teams, ADMIN_ROLES, STAFF_ROLES, NO_ID
 from qparser import TYPES, LETTERS, normalize_ar, similarity, parse_text, completeness
 from admin_tools import backup
 
@@ -57,7 +57,7 @@ async def school_names():
 
 
 def short(n: str) -> str:
-    return (n or "").replace("مدرسة ", "").replace(" للبنين", "")
+    return (n or "يُحدد لاحقاً").replace("مدرسة ", "").replace(" للبنين", "")
 
 
 async def to_doc(q: QuestionIn) -> dict:
@@ -264,13 +264,13 @@ async def import_xlsx(file: UploadFile = File(...), _: dict = Depends(admin_dep)
 async def eligibility(q: dict, m: dict, mode: str) -> Optional[str]:
     if q["id"] in (m.get("questions") or []):
         return "مُسند لهذه المباراة"
-    pair = {m["school_a_id"], m["school_b_id"]}
+    pair = teams(m)
     others = await db.matches.find({"questions": q["id"], "id": {"$ne": m["id"]}}, NO_ID).to_list(500)
-    used = [{"round": u["round"], "schools": {u.get("school_a_id"), u.get("school_b_id")}} for u in q.get("usage") or []]
+    used = [{"round": u["round"], "schools": teams(u)} for u in q.get("usage") or []]
     for o in others:
         if o["status"] != "finished" and o["scheduled_at"] == m["scheduled_at"] and not (mode == "unified_round" and o["round"] == m["round"]):
             return "مُسند لمباراة متزامنة في الوقت نفسه"
-    hist = used + [{"round": o["round"], "schools": {o["school_a_id"], o["school_b_id"]}} for o in others]
+    hist = used + [{"round": o["round"], "schools": teams(o)} for o in others]
     if mode == "once_league" and hist:
         return "استُخدم مسبقاً في الدوري"
     if mode == "no_repeat_school" and any(h["schools"] & pair for h in hist):
@@ -441,7 +441,7 @@ async def conflict_list() -> list:
     qs = {q["id"]: q for q in await db.questions.find({"id": {"$in": list(ids)}}, {"_id": 0, "norm": 0}).to_list(10000)}
     out = []
     for m in [x for x in open_ms if x["status"] == "scheduled"]:
-        pair = {m["school_a_id"], m["school_b_id"]}
+        pair = teams(m)
         label = f"ج{m['round']} · {short(names.get(m['school_a_id']))} × {short(names.get(m['school_b_id']))}"
         for qid in m.get("questions") or []:
             q = qs.get(qid)
@@ -456,7 +456,7 @@ async def conflict_list() -> list:
                 if o["scheduled_at"] == m["scheduled_at"] and not same_round:
                     reason = "السؤال نفسه في مباراتين متزامنتين"
                     break
-                if mode == "no_repeat_school" and {o["school_a_id"], o["school_b_id"]} & pair and o["scheduled_at"] < m["scheduled_at"]:
+                if mode == "no_repeat_school" and teams(o) & pair and o["scheduled_at"] < m["scheduled_at"]:
                     reason = "مُسند لمباراة سابقة لإحدى المدرستين"
                     break
                 if mode == "once_league" and o["scheduled_at"] < m["scheduled_at"]:
@@ -506,7 +506,7 @@ async def forecast() -> dict:
         per_school, slots = {}, {}
         for m in sched:
             mm = mix_of(m)
-            for sid in (m["school_a_id"], m["school_b_id"]):
+            for sid in teams(m):
                 d = per_school.setdefault(sid, {})
                 for t in MIX_ORDER:
                     d[t] = d.get(t, 0) + mm.get(t, 0)

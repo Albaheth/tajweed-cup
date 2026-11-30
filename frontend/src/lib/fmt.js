@@ -17,6 +17,13 @@ export function localParts(iso) {
   return { date, time };
 }
 
+// اسم طرف المباراة، أو موضعه في التصفيات إن لم يتحدد بعد («الفائز من المباراة 3»)
+export const sideName = (m, side) => {
+  const sc = m?.[`school_${side}`];
+  return sc?.name ? shortName(sc.name) : m?.[`slot_${side}`] || "يُحدد لاحقاً";
+};
+export const sidePending = (m, side) => !m?.[`school_${side}`]?.name;
+
 export const shortName = (n = "") => n.replace(/^مدرسة\s+/, "").replace(/\s+للبنين.*$/, "").replace(/\s+للبنات.*$/, "");
 export const initial = (n = "") => {
   const s = shortName(n);
