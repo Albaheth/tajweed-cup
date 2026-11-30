@@ -65,24 +65,58 @@ async def round_info():
     return rounds
 
 
+async def per_slot() -> int:
+    """أقصى عدد للمباريات في الموعد الواحد (0 = كل مباريات الجولة في موعد واحد)."""
+    return int((await get_settings())["schedule"].get("per_slot") or 0)
+
+
+async def round_queue(rnd: int) -> list:
+    """مباريات الجولة التي يحدد النسقُ موعدها، بترتيب ثابت (رقم المباراة في التصفيات، ثم ترتيب الإنشاء)."""
+    ms = await db.matches.find({"round": rnd, "status": "scheduled", "time_override": {"$ne": True}}, NO_ID).to_list(500)
+    return sorted(ms, key=lambda m: ((m.get("bracket") or {}).get("no", 0), m.get("created_at", ""), m["id"]))
+
+
+async def slots_needed(rnd: int, k: int) -> int:
+    n = len(await round_queue(rnd))
+    return max(1, -(-n // k)) if k else 1
+
+
 async def apply_changes(changes: list):
+    k = await per_slot()
     for c in changes:
         upd = {"scheduled_at": c["new"]}
         if "fixed" in c:
             upd["fixed"] = c["fixed"]
         await db.rounds.update_one({"round": c["round"]}, {"$set": upd})
-        await db.matches.update_many({"round": c["round"], "status": "scheduled", "time_override": {"$ne": True}}, {"$set": {"scheduled_at": c["new"]}})
+        slots = c.get("slots") or [c["new"]]
+        queue = await round_queue(c["round"])
+        for i, m in enumerate(queue):
+            # كل دفعة من k مباريات في موعد، والدفعة التالية في الموعد الذي يليه
+            when = slots[min(i // k, len(slots) - 1)] if k else slots[0]
+            await db.matches.update_one({"id": m["id"]}, {"$set": {"scheduled_at": when}})
+
+
+async def busy_times(exclude_round: Optional[int] = None, only_fixed: bool = False) -> set:
+    rounds = await round_info()
+    keep = {r["round"] for r in rounds if r["round"] != exclude_round and (not only_fixed or (r.get("fixed") and not r["played"]))}
+    return set(await db.matches.distinct("scheduled_at", {"round": {"$in": list(keep)}}))
 
 
 async def plan_pattern(round_numbers: Optional[set] = None, after_iso: Optional[str] = None) -> list:
     sched = (await get_settings())["schedule"]
+    k = int(sched.get("per_slot") or 0)
     rounds = await round_info()
-    played_times = [r["scheduled_at"] for r in rounds if r["played"]]
+    played_rounds = [r["round"] for r in rounds if r["played"]]
+    played_times = await db.matches.distinct("scheduled_at", {"round": {"$in": played_rounds}})
     after = after_iso or (max(played_times) if played_times else None)
     targets = [r for r in rounds if not r["played"] and not r.get("fixed") and (round_numbers is None or r["round"] in round_numbers)]
-    skip = {r["scheduled_at"] for r in rounds if r.get("fixed") and not r["played"]}
+    skip = await busy_times(only_fixed=True)
     slots = iter_slots(sched, after, skip)
-    return [{"round": r["round"], "old": r["scheduled_at"], "new": next(slots)} for r in targets]
+    out = []
+    for r in targets:
+        got = [next(slots) for _ in range(await slots_needed(r["round"], k))]
+        out.append({"round": r["round"], "old": r["scheduled_at"], "new": got[0], "slots": got})
+    return out
 
 
 class ScheduleIn(BaseModel):
@@ -90,6 +124,7 @@ class ScheduleIn(BaseModel):
     weekdays: List[int] = Field(min_length=1)
     times: List[str] = Field(min_length=1)
     holidays: List[str] = []
+    per_slot: int = Field(default=0, ge=0, le=64)
 
 
 class GenerateIn(BaseModel):
@@ -196,20 +231,25 @@ async def postpone(n: int, body: PostponeIn, _: dict = Depends(admin_dep)):
         raise HTTPException(404, "الجولة غير موجودة")
     if rd["played"]:
         raise HTTPException(400, "لا يمكن تأجيل جولة لُعبت أو بدأت")
+    sched = (await get_settings())["schedule"]
+    k = int(sched.get("per_slot") or 0)
     if body.mode == "date":
         try:
             new = local_to_utc_iso(body.date, body.time or "09:00")
         except (ValueError, TypeError):
             raise HTTPException(400, "التاريخ أو الوقت غير صحيح")
-        changes = [{"round": n, "old": rd["scheduled_at"], "new": new, "fixed": True}]
+        # الدفعة الأولى في الموعد المختار، وما بعدها في مواعيد النسق التالية الخالية
+        rest = iter_slots(sched, new, await busy_times(exclude_round=n))
+        slots = [new] + [next(rest) for _ in range(await slots_needed(n, k) - 1)]
+        changes = [{"round": n, "old": rd["scheduled_at"], "new": new, "slots": slots, "fixed": True}]
     elif body.mode == "shift":
-        sched = (await get_settings())["schedule"]
-        skip = {r["scheduled_at"] for r in rounds if r.get("fixed") and not r["played"] and r["round"] != n}
-        prev, changes = rd["scheduled_at"], []
+        skip = await busy_times(only_fixed=True)
+        skip -= set(await db.matches.distinct("scheduled_at", {"round": n}))
+        it = iter_slots(sched, rd["scheduled_at"], skip)
+        changes = []
         for r in [x for x in rounds if x["round"] >= n and not x["played"] and (x["round"] == n or not x.get("fixed"))]:
-            new = next_slot(sched, max(prev, r["scheduled_at"]), skip)
-            changes.append({"round": r["round"], "old": r["scheduled_at"], "new": new, "fixed": False})
-            prev = new
+            got = [next(it) for _ in range(await slots_needed(r["round"], k))]
+            changes.append({"round": r["round"], "old": r["scheduled_at"], "new": got[0], "slots": got, "fixed": False})
     else:
         raise HTTPException(400, "وضع غير صالح")
     if not body.dry_run:

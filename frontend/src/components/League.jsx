@@ -64,11 +64,12 @@ export const RoundCard = ({ r, onMatchClick, actions }) => {
     <div className="bg-white rounded-[24px] px-5 py-[18px]" data-testid={`round-card-${r.round}`}
       style={{ boxShadow: next ? "0 0 0 2px #F0CF7A, 0 18px 40px rgba(201,150,46,0.2)" : "0 12px 32px rgba(16,40,30,0.07)" }}>
       <div className="flex justify-between items-center"><span className="font-extrabold text-[17px]">الجولة {r.round}</span><span className={`chip ${st.cls}`}>{st.label}</span></div>
-      <div className="text-[13px] text-[#5B6660] mt-0.5 mb-2">{fmtDate(r.date)} · {fmtTime(r.date)}</div>
+      <div className="text-[13px] text-[#5B6660] mt-0.5 mb-2">{fmtDate(r.date)} · {fmtTime(r.date)}{(() => { const last = r.matches.reduce((a, m) => (m.scheduled_at > a ? m.scheduled_at : a), r.date); return last.slice(0, 10) !== r.date.slice(0, 10) ? ` ← حتى ${fmtDate(last)}` : ""; })()}</div>
       {r.matches.map((m) => (
         <button key={m.id} type="button" disabled={!onMatchClick} onClick={() => onMatchClick?.(m)} data-testid={`match-row-${m.id}`}
           className="w-full flex justify-between items-center gap-1 text-sm py-1.5 border-0 border-t border-solid border-[#F0F3F1] bg-transparent cursor-pointer disabled:cursor-default hover:bg-[#F7F9F8] rounded-md px-1 transition-colors">
           {m.no && <span className="text-[11px] font-bold text-[#8A6216] w-7 text-right shrink-0">م{m.no}</span>}
+          {m.scheduled_at !== r.date && <span className="text-[10.5px] font-semibold text-[#3F8FD9] shrink-0" title={`${fmtDate(m.scheduled_at)} ${fmtTime(m.scheduled_at)}`}>{fmtDate(m.scheduled_at).split("،")[0]}</span>}
           <span className={`flex-1 text-right ${sidePending(m, "a") ? "text-[11.5px] text-[#8A938E]" : "font-semibold"}`}>{sideName(m, "a")}</span>
           {m.status === "finished" ? <span className="text-xs font-extrabold text-[#0B5E45] px-1.5 shrink-0">{num(m.score_a)} – {num(m.score_b)}</span> : <span className="text-xs text-[#8A6216] font-bold px-1.5 shrink-0">ضد</span>}
           <span className={`flex-1 text-left ${sidePending(m, "b") ? "text-[11.5px] text-[#8A938E]" : "font-semibold"}`}>{sideName(m, "b")}</span>
