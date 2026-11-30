@@ -67,6 +67,18 @@
     font-weight: 400;
 }
 
+/* الموضع المحدد في السؤال: ما بين ** ** */
+.qmark {
+    font-size: 1.14em;
+    font-weight: 800;
+    text-decoration: underline;
+    text-decoration-color: #C9962E;
+    text-decoration-thickness: 2.5px;
+    text-underline-offset: 7px;
+    text-decoration-skip-ink: none;
+}
+.qmark .quran { text-decoration: inherit; }
+
 @layer components {
     .card { background: #fff; border-radius: 26px; box-shadow: var(--shadow); }
     .grad-text {

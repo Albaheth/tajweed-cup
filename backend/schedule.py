@@ -6,8 +6,9 @@ from pydantic import BaseModel, Field
 
 from core import (
     db, new_id, now_iso, require, get_settings, local_to_utc_iso, round_robin, rounds_view, clean,
-    ADMIN_ROLES, STAFF_ROLES, NO_ID, SCHOOL_BRIEF,
+    ADMIN_ROLES, STAFF_ROLES, NO_ID, SCHOOL_BRIEF, build_placement, PLACEMENT_SIZES, winner_of, teams,
 )
+import random
 from admin_tools import backup
 
 router = APIRouter(prefix="/api")
@@ -93,6 +94,7 @@ class ScheduleIn(BaseModel):
 
 class GenerateIn(BaseModel):
     mode: str = "append"
+    system: Optional[str] = None  # round_robin | placement
 
 
 class PostponeIn(BaseModel):
@@ -138,10 +140,18 @@ async def apply_pattern(dry_run: bool = True, _: dict = Depends(admin_dep)):
 async def generate(body: GenerateIn, _: dict = Depends(admin_dep)):
     if body.mode not in ("append", "rebuild"):
         raise HTTPException(400, "وضع غير صالح")
+    system = body.system or (await get_settings()).get("system", "round_robin")
+    if system not in ("round_robin", "placement"):
+        raise HTTPException(400, "نظام غير صالح")
     schools = await db.schools.find({"active": {"$ne": False}}, {"_id": 0, "id": 1}).sort("created_at", 1).to_list(2000)
     ids = [s["id"] for s in schools]
     if len(ids) < 2:
         raise HTTPException(400, "أضف مدرستين مفعّلتين على الأقل")
+    if system == "placement":
+        return await generate_placement(ids)
+    if await db.matches.count_documents({"bracket": {"$exists": True}}):
+        raise HTTPException(400, "الجدول الحالي جدول تصفيات. احذف جولاته أولاً من «تحديد وحذف» ثم ولّد دوري النقاط")
+    await db.settings.update_one({"id": "league"}, {"$set": {"system": "round_robin"}}, upsert=True)
     await backup("توليد الجدول" if body.mode == "rebuild" else "إضافة مباريات ناقصة")
     if body.mode == "rebuild":
         await db.matches.delete_many({"status": "scheduled"})
@@ -337,3 +347,74 @@ async def set_video_link(body: VideoLinkIn, _: dict = Depends(admin_dep)):
         raise HTTPException(400, "رابط الاجتماع يجب أن يبدأ بـ https://")
     await db.settings.update_one({"id": "video_private"}, {"$set": {"id": "video_private", "meet_url": url, "updated_at": now_iso()}}, upsert=True)
     return {"url": url}
+
+
+
+# ---------- التصفيات: التوليد والتأهل والتبديل ----------
+async def generate_placement(ids: list):
+    n = len(ids)
+    if n not in PLACEMENT_SIZES:
+        raise HTTPException(400, f"التصفيات تحتاج 4 أو 8 أو 16 مدرسة مفعّلة، والمفعّل الآن {n}. عدّل عدد المدارس ثم أعد التوليد")
+    if await db.matches.count_documents({"status": {"$ne": "scheduled"}}):
+        raise HTTPException(400, "في الجدول مباريات بدأت أو انتهت. احذف جولاتها من «تحديد وحذف» أو ابدأ مسابقة جديدة، ثم ولّد التصفيات")
+    await backup("توليد جدول التصفيات")
+    old = [m["id"] for m in await db.matches.find({}, {"_id": 0, "id": 1}).to_list(5000)]
+    await remove_matches(old)
+    await db.rounds.delete_many({})
+    draw = list(ids)
+    random.SystemRandom().shuffle(draw)
+    for b in build_placement(draw):
+        m = new_match(b["round"], b["a"], b["b"], now_iso())
+        m["bracket"] = {"no": b["no"], "group": b["group"], "feed_a": b["feed_a"], "feed_b": b["feed_b"]}
+        await db.matches.insert_one(m)
+    await db.settings.update_one({"id": "league"}, {"$set": {"system": "placement"}}, upsert=True)
+    await ensure_rounds()
+    await apply_changes(await plan_pattern())
+    return {"created": (n // 2) * (n.bit_length() - 1), "rounds": await rounds_view()}
+
+
+async def advance(m: dict):
+    """بعد انتهاء مباراة تصفيات: يُنقل الفائز والخاسر إلى مبارياتهما التالية التي لم تبدأ بعد."""
+    b = m.get("bracket")
+    if not b:
+        return
+    w = winner_of(m)
+    if not w:
+        return
+    loser = next((x for x in teams(m) if x != w), None)
+    pick = {"winner": w, "loser": loser}
+    for side in ("a", "b"):
+        async for nxt in db.matches.find({f"bracket.feed_{side}.no": b["no"], "status": "scheduled"}, NO_ID):
+            sid = pick[nxt["bracket"][f"feed_{side}"]["take"]]
+            await db.matches.update_one({"id": nxt["id"]}, {"$set": {f"school_{side}_id": sid}})
+
+
+class SwapIn(BaseModel):
+    match_a: str
+    side_a: str
+    match_b: str
+    side_b: str
+
+
+@router.post("/bracket/swap")
+async def bracket_swap(body: SwapIn, _: dict = Depends(admin_dep)):
+    """تبديل مدرستين في الجولة الأولى من التصفيات قبل أن تبدأ مباراتاهما."""
+    if body.side_a not in ("a", "b") or body.side_b not in ("a", "b"):
+        raise HTTPException(400, "طلب غير صالح")
+    if body.match_a == body.match_b and body.side_a == body.side_b:
+        return {"ok": True}
+    ma = await db.matches.find_one({"id": body.match_a}, NO_ID)
+    mb = await db.matches.find_one({"id": body.match_b}, NO_ID)
+    for m in (ma, mb):
+        if not m or not m.get("bracket") or m["round"] != 1:
+            raise HTTPException(400, "التبديل متاح في الجولة الأولى من التصفيات فقط")
+        if m["status"] != "scheduled" or (m.get("live") or {}).get("phase") not in (None, "lobby"):
+            raise HTTPException(400, "لا يمكن التبديل في مباراة بدأت أو انتهت")
+    sa, sb = ma[f"school_{body.side_a}_id"], mb[f"school_{body.side_b}_id"]
+    await backup("تبديل مدرستين في التصفيات")
+    await db.matches.update_one({"id": ma["id"]}, {"$set": {f"school_{body.side_a}_id": sb}})
+    await db.matches.update_one({"id": mb["id"]}, {"$set": {f"school_{body.side_b}_id": sa}})
+    from live import ROOMS
+    ROOMS.pop(ma["id"], None)
+    ROOMS.pop(mb["id"], None)
+    return {"ok": True, "rounds": await rounds_view()}

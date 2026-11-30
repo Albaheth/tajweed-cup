@@ -29,7 +29,7 @@ function NewsForm({ item, onClose }) {
           <label className="label">تاريخ النشر<input type="date" className="field" value={f.published_at} onChange={(e) => setF({ ...f, published_at: e.target.value })} data-testid="news-date-input" /></label>
         </div>
         <label className="label">العنوان<input className="field" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} required data-testid="news-title-input" /></label>
-        <label className="label">النص (ما بين ﴿ ﴾ يظهر بالخط العثماني)<textarea rows={4} className="field" value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} data-testid="news-body-input" /></label>
+        <label className="label">النص: ما بين ( ) آية بالخط العثماني، وما بين ** ** يُخط تحته<textarea rows={4} className="field" value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} data-testid="news-body-input" /></label>
         {f.body && <div className="rounded-xl bg-[#F7F9F8] p-3 text-sm text-[#5B6660]"><RichText text={f.body} /></div>}
         <button type="submit" className="btn btn-primary self-start" data-testid="news-save-button">حفظ ونشر</button>
       </form>

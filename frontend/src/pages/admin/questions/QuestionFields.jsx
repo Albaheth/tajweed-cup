@@ -91,7 +91,7 @@ export function QuestionFields({ q, onChange, tid = "q", showType = false }) {
           </select>
         </Small>
       )}
-      <Small label="نص السؤال (ما بين ﴿ ﴾ يظهر بالخط العثماني)"><textarea rows={2} className="field" value={q.text} onChange={(e) => set({ text: e.target.value })} data-testid={`${tid}-text`} /></Small>
+      <Small label="نص السؤال: ما بين ( ) آية بالخط العثماني، وما بين ** ** موضع مهم يُخط تحته"><textarea rows={2} className="field" value={q.text} onChange={(e) => set({ text: e.target.value })} data-testid={`${tid}-text`} /></Small>
       {q.text && <div className="rounded-xl bg-white px-3 py-2 font-bold text-[17px]" data-testid={`${tid}-preview`}><RichText text={q.text} /></div>}
       <TypeFields q={q} set={set} tid={tid} />
       <div className="grid grid-cols-[110px_110px_1fr] gap-2">

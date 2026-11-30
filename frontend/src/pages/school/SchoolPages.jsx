@@ -7,6 +7,7 @@ import { DropZone } from "@/components/Upload";
 import { Icon } from "@/components/Icon";
 import { PageHeader } from "@/components/DashLayout";
 import { StandingsTable } from "@/components/StandingsTable";
+import { Bracket } from "@/components/Bracket";
 import { NewsList } from "@/components/League";
 import { useAuth } from "@/lib/auth";
 
@@ -73,7 +74,7 @@ export function ResultsList({ results = [], winPoints = 3 }) {
       {results.map((r) => (
         <div key={r.id} className="flex items-center gap-3.5 py-3 border-t border-[#F0F3F1]" data-testid={`result-${r.id}`}>
           <span className="w-[42px] h-[42px] rounded-[14px] bg-[#E3F4EC] text-[#0B5E45] grid place-items-center font-extrabold text-sm">ج{r.round}</span>
-          <span className="flex-1"><span className="block font-bold">ضد {r.opponent?.name}</span><span className="text-[13px] text-[#5B6660]">{fmtDate(r.scheduled_at)}</span></span>
+          <span className="flex-1"><span className="block font-bold">ضد {r.opponent?.name || r.opponent_slot || "يُحدد لاحقاً"}</span><span className="text-[13px] text-[#5B6660]">{fmtDate(r.scheduled_at)}</span></span>
           <span className="text-[22px] font-extrabold">{num(r.my_score)} – {num(r.opp_score)}</span>
           <span className={`chip ${r.won ? "chip-mint" : "chip-cream"}`}>{r.won ? `فوز +${winPoints}` : "لعل الخير في القادم"}</span>
         </div>
@@ -96,11 +97,16 @@ export function SchoolResults() {
 export function SchoolStandings() {
   const { user } = useAuth();
   const { data = [] } = useQuery({ queryKey: ["standings"], queryFn: () => api.get("/league/standings").then((r) => r.data) });
+  const { data: rounds = [] } = useQuery({ queryKey: ["rounds"], queryFn: () => api.get("/league/rounds").then((r) => r.data) });
   const mine = data.find((r) => r.id === user.school_id);
+  const lane = mine?.range && mine.range[0] !== mine.range[1] ? ` · تتنافسون على المراكز ${mine.range[0]}–${mine.range[1]}` : "";
   return (
     <>
-      <PageHeader title="جدول الترتيب" sub={`لا أحد مغلوب في العلم، ولكل مدرسة مركزها${mine ? ` · مركز ${shortName(mine.name)}: ${mine.position}` : ""}`} />
+      <PageHeader title="جدول الترتيب" sub={`لا أحد مغلوب في العلم، ولكل مدرسة مركزها${mine ? ` · مركز ${shortName(mine.name)}: ${mine.position}` : ""}${lane}`} />
       <StandingsTable rows={data} highlightId={user.school_id} />
+      {rounds.some((r) => r.matches.some((m) => m.bracket)) && (
+        <section><h2 className="text-2xl font-extrabold mb-3.5">شجرة التصفيات</h2><Bracket rounds={rounds} standings={data} /></section>
+      )}
     </>
   );
 }

@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { fmtDateTime, shortName, GRADS } from "@/lib/fmt";
+import { fmtDateTime, shortName, sideName, GRADS } from "@/lib/fmt";
 import { PageHeader, Stagger } from "@/components/DashLayout";
 import { SchoolBadge } from "@/components/Brand";
 import { Icon } from "@/components/Icon";
@@ -19,9 +19,9 @@ const LiveCard = ({ m, i }) => {
         <span className={`chip ${cls}`}>{label}</span>
       </div>
       <div className="flex items-center justify-between gap-3">
-        <span className="flex items-center gap-2 font-bold text-lg"><SchoolBadge school={m.school_a} idx={0} size={36} />{shortName(m.school_a?.name)}</span>
+        <span className="flex items-center gap-2 font-bold text-lg"><SchoolBadge school={m.school_a} idx={0} size={36} />{sideName(m, "a")}</span>
         <span className="w-9 h-9 rounded-xl grid place-items-center text-[13px] font-bold shrink-0" style={{ background: GRADS[1] }}>ضد</span>
-        <span className="flex items-center gap-2 font-bold text-lg">{shortName(m.school_b?.name)}<SchoolBadge school={m.school_b} idx={1} size={36} /></span>
+        <span className="flex items-center gap-2 font-bold text-lg">{sideName(m, "b")}<SchoolBadge school={m.school_b} idx={1} size={36} /></span>
       </div>
       <div className="text-xs text-[#5B6660] flex items-center gap-1.5"><Icon name="scale" size={14} />{m.effective_judges.length ? m.effective_judges.map((j) => j.name).join("، ") : "لم يُسند محكّمون"}{m.judges_inherited && m.effective_judges.length > 0 && " · من الجولة"}</div>
       <div className="flex items-center justify-between">

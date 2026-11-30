@@ -73,6 +73,8 @@ async def get_room(mid: str) -> Room:
     m = await db.matches.find_one({"id": mid}, NO_ID)
     if not m:
         raise HTTPException(404, "المباراة غير موجودة")
+    if not (m.get("school_a_id") and m.get("school_b_id")):
+        raise HTTPException(400, "لم يتحدد طرفا هذه المباراة بعد: تنتظر نتائج المباريات السابقة في التصفيات")
     room = ROOMS.get(mid)
     if room is None:
         room = ROOMS[mid] = Room(m)
@@ -453,6 +455,8 @@ async def finish(room: Room, user: dict, reason: str):
     await db.matches.update_one({"id": room.mid}, {"$set": upd})
     room.m.update(upd)
     await record_usage({**m, "questions": shown, "tiebreak_questions": []})
+    from schedule import advance
+    await advance({**m, **upd})
     live["celebrate"] = {"side": "a" if sc["a"] > sc["b"] else "b", "points": 0, "name": side_name(room, "a" if sc["a"] > sc["b"] else "b"), "at": ms(), "final": True}
 
 
