@@ -69,7 +69,11 @@ export const RoundCard = ({ r, onMatchClick, actions }) => {
         <button key={m.id} type="button" disabled={!onMatchClick} onClick={() => onMatchClick?.(m)} data-testid={`match-row-${m.id}`}
           className="w-full flex justify-between items-center gap-1 text-sm py-1.5 border-0 border-t border-solid border-[#F0F3F1] bg-transparent cursor-pointer disabled:cursor-default hover:bg-[#F7F9F8] rounded-md px-1 transition-colors">
           {m.no && <span className="text-[11px] font-bold text-[#8A6216] w-7 text-right shrink-0">م{m.no}</span>}
-          {m.scheduled_at !== r.date && <span className="text-[10.5px] font-semibold text-[#3F8FD9] shrink-0" title={`${fmtDate(m.scheduled_at)} ${fmtTime(m.scheduled_at)}`}>{fmtDate(m.scheduled_at).split("،")[0]}</span>}
+          {m.scheduled_at !== r.date && (
+            <span className="text-[10.5px] font-semibold shrink-0 rounded-full px-1.5" style={{ color: m.time_override ? "#8A6216" : "#2A6FB8", background: m.time_override ? "#FBF1DA" : "#EAF3FC" }} data-testid={`match-when-${m.id}`}>
+              {m.scheduled_at.slice(0, 10) !== r.date.slice(0, 10) ? fmtDate(m.scheduled_at) : ""}{m.scheduled_at.slice(0, 10) !== r.date.slice(0, 10) && fmtTime(m.scheduled_at) !== fmtTime(r.date) ? " · " : ""}{fmtTime(m.scheduled_at) !== fmtTime(r.date) ? fmtTime(m.scheduled_at) : ""}
+            </span>
+          )}
           <span className={`flex-1 text-right ${sidePending(m, "a") ? "text-[11.5px] text-[#8A938E]" : "font-semibold"}`}>{sideName(m, "a")}</span>
           {m.status === "finished" ? <span className="text-xs font-extrabold text-[#0B5E45] px-1.5 shrink-0">{num(m.score_a)} – {num(m.score_b)}</span> : <span className="text-xs text-[#8A6216] font-bold px-1.5 shrink-0">ضد</span>}
           <span className={`flex-1 text-left ${sidePending(m, "b") ? "text-[11.5px] text-[#8A938E]" : "font-semibold"}`}>{sideName(m, "b")}</span>

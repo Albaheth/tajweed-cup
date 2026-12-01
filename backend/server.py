@@ -536,10 +536,15 @@ async def update_match(mid: str, body: MatchIn, _: dict = Depends(admin_dep)):
         raise HTTPException(400, "التاريخ أو الوقت غير صحيح")
     rd = await db.rounds.find_one({"round": body.round}, NO_ID)
     override = False
+    back_to_round = False
     if body.follow_round and rd:
-        when = rd["scheduled_at"]
+        # العودة إلى موعد الجولة: يُعاد توزيعها مع مباريات جولتها بعد الحفظ
+        when, back_to_round = current["scheduled_at"], True
     elif rd:
-        override = when != rd["scheduled_at"]
+        # موعد خاص فقط إذا تغيّر الموعد فعلاً، أو كان خاصاً من قبل
+        override = bool(current.get("time_override")) or when != current["scheduled_at"]
+        if body.round != current["round"]:
+            override = when != rd["scheduled_at"]
     upd = {"round": body.round, "school_a_id": body.school_a_id, "school_b_id": body.school_b_id, "scheduled_at": when, "status": body.status,
            "score_a": body.score_a, "score_b": body.score_b, "time_override": override}
     if body.status == "finished":
@@ -551,6 +556,9 @@ async def update_match(mid: str, body: MatchIn, _: dict = Depends(admin_dep)):
         from schedule import advance
         await advance({**current, **upd})
     await ensure_rounds()
+    if back_to_round and body.status == "scheduled":
+        from schedule import redistribute
+        await redistribute(body.round)
     return {"ok": True}
 
 
