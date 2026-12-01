@@ -72,6 +72,24 @@ function WhoBar({ st, role }) {
   );
 }
 
+// للمدرسة التي ليس دورها ولشاشة العرض: إجابة صاحب الدور بعد تأكيدها، ثم حكم اللجنة
+function OwnerAnswer({ st, q }) {
+  const o = st.owner;
+  const r = st.results?.[o];
+  return (
+    <div className="flex flex-col gap-3" data-testid="owner-answer">
+      <div className="flex items-center justify-between gap-3 rounded-2xl px-4 py-2.5 bg-[#F7F9F8]">
+        <span className="font-bold">إجابة {nm(st, o)}</span>
+        {r ? <span className="chip chip-mint text-sm" data-testid="owner-verdict" style={r.points ? {} : { background: "#F1F4F2", color: "#2B332F" }}>حكم اللجنة: {VERDICT_LABEL[r.verdict]}{r.points ? ` +${r.points}` : ""}</span>
+          : <span className="chip chip-gold text-sm">{st.owner_submitted ? "بانتظار حكم اللجنة" : `بانتظار إجابة ${nm(st, o)}…`}</span>}
+      </div>
+      {q.type === "oral" ? <div className="rounded-[20px] bg-[#FBF1DA] px-5 py-5 text-center text-lg font-bold">أداء شفهي لـ{nm(st, o)} · تستمع اللجنة وتقيّم</div>
+        : st.owner_submitted ? <AnswerWidget q={{ ...q, answer: st.revealed ? q.answer : undefined }} value={st.owner_answer} onChange={() => {}} disabled mineLabel={`اختيار ${nm(st, o)}`} />
+        : <AnswerWidget q={{ ...q, answer: undefined }} value={undefined} onChange={() => {}} disabled />}
+    </div>
+  );
+}
+
 function QuestionCard({ st, role, value, onChange, onSubmit, send }) {
   const left = useCountdown(st);
   const q = st.question;
@@ -84,7 +102,8 @@ function QuestionCard({ st, role, value, onChange, onSubmit, send }) {
   const isTeam = role === "a" || role === "b";
   const myTurn = !st.qmode || st.qmode === "both" || st.owner === role;
   const canBuzz = isTeam && st.qmode === "buzz" && !st.owner && !st.results?.skipped && !st.locked;
-  const disabled = !isTeam || !myTurn || st.locked || st.phase !== "running";
+  const final = st.qmode && st.qmode !== "both" && st.status?.[role] === "submitted";  // بالدور أو الأسبق: لا تعديل بعد التأكيد
+  const disabled = !isTeam || !myTurn || final || st.locked || st.phase !== "running";
   const other = isTeam ? st.other : undefined;
   return (
     <div className="w-full bg-white rounded-[32px] shadow-[0_30px_70px_rgba(16,40,30,0.12)] px-8 py-7" data-testid="question-card">
@@ -101,7 +120,9 @@ function QuestionCard({ st, role, value, onChange, onSubmit, send }) {
         <button type="button" className="w-full mb-5 text-white text-[26px] font-extrabold rounded-[22px] py-5 border-0 cursor-pointer shadow-[0_18px_40px_rgba(201,150,46,0.45)] animate-pulse"
           style={{ background: "linear-gradient(135deg, #C9962E, #F0CF7A)", color: "#101412" }} onClick={() => send?.({ t: "buzz" })} data-testid="buzz-button">نطلب الإجابة</button>
       )}
-      {role === "display" ? (
+      {st.qmode && st.qmode !== "both" && st.owner && st.owner !== role ? (
+        <OwnerAnswer st={st} q={q} />
+      ) : role === "display" ? (
         st.revealed && st.answers ? (
           <div className="grid grid-cols-2 gap-3">
             {["a", "b"].map((s) => <div key={s} className="bg-[#F7F9F8] rounded-2xl p-3 text-lg"><b>{st.match[`school_${s}`]?.name}:</b> <AnswerText q={q} value={st.answers[s]} /></div>)}
@@ -112,7 +133,7 @@ function QuestionCard({ st, role, value, onChange, onSubmit, send }) {
       )}
       {isTeam && myTurn && !st.revealed && q.type !== "oral" && (
         <div className="flex items-center justify-between mt-[22px]">
-          <span className="text-[15px] text-[#5B6660]">{st.locked ? "أُغلقت الإجابات" : st.status?.[role] === "submitted" ? "أُرسلت إجابتكم · يمكنكم تعديلها حتى انتهاء الوقت" : "يمكنكم تغيير الاختيار حتى انتهاء الوقت"}</span>
+          <span className="text-[15px] text-[#5B6660]">{st.locked ? "أُغلقت الإجابات" : final ? "أُرسلت إجابتكم وهي نهائية · تراها المدرسة الأخرى · بانتظار حكم اللجنة" : st.status?.[role] === "submitted" ? "أُرسلت إجابتكم · يمكنكم تعديلها حتى انتهاء الوقت" : st.qmode && st.qmode !== "both" ? "اختاروا ثم اضغطوا «تأكيد الإجابة» · بعد التأكيد لا تُعدَّل" : "يمكنكم تغيير الاختيار حتى انتهاء الوقت"}</span>
           <button type="button" className="btn btn-primary text-lg px-10 py-3.5" disabled={disabled} onClick={onSubmit} data-testid="submit-answer-button">تأكيد الإجابة</button>
         </div>
       )}

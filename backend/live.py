@@ -338,7 +338,13 @@ async def snapshot(room: Room, role: str, pres: list | None = None) -> dict:
                     "answers": {s: {"value": (ans.get(s) or {}).get("value"), "auto": auto_grade(q, (ans.get(s) or {}).get("value")) if q else None} for s in ("a", "b")},
                     "bank": {"unused": await db.questions.count_documents({"deleted": {"$ne": True}, "usage.0": {"$exists": False}}),
                              "used": await db.questions.count_documents({"deleted": {"$ne": True}, "usage.0": {"$exists": True}})}})
-    elif role in ("a", "b") and q:
+    if q and role in ("a", "b", "display") and qmode(live, q["id"]) != "both" and res.get("owner") and res["owner"] != role:
+        # المدرسة الأخرى وشاشة العرض ترى إجابة صاحب الدور بعد أن يؤكدها، ثم حكم اللجنة
+        oa = ans.get(res["owner"]) or {}
+        if oa.get("submitted"):
+            out["owner_answer"] = oa.get("value")
+            out["owner_submitted"] = True
+    if role in ("a", "b") and q:
         out["mine"] = (ans.get(role) or {}).get("value")
         if live["revealed"]:
             out["other"] = (ans.get(other(role)) or {}).get("value")
@@ -660,6 +666,9 @@ async def school_action(room: Room, side: str, msg: dict) -> bool:
         if res.get(side):
             raise ValueError("اعتُمدت إجابتكم بالفعل")
         flt = {"match_id": room.mid, "qid": q["id"], "side": side}
+        if mode != "both" and ((await db.live_answers.find_one(flt, {"_id": 0, "submitted": 1})) or {}).get("submitted"):
+            # بالدور أو الأسبق: الإجابة نهائية بعد تأكيدها، لأن المدرسة الأخرى تراها
+            raise ValueError("أُرسلت إجابتكم وهي نهائية")
         upd = {"updated_at": ms()}
         if t == "draft":
             upd["value"] = msg.get("value")

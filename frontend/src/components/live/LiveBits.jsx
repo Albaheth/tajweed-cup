@@ -137,7 +137,7 @@ export function DrawOverlay({ st }) {
   useEffect(() => {
     if (!d || d.at === seen.current) return undefined;
     seen.current = d.at;
-    if (st.now - d.at > 15000) return undefined;
+    if (st.now - d.at > 15000 || st.idx >= 0) return undefined;  // لمن حضر القرعة فقط، لا لمن يدخل أثناء الأسئلة
     setShow({ ...d, done: false });
     let i = 0, delay = 90, t;
     const step = () => {

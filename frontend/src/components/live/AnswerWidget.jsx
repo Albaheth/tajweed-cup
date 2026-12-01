@@ -3,7 +3,7 @@ import { LETTERS } from "@/lib/fmt";
 
 const G = "linear-gradient(135deg, #0B5E45, #16A37A)";
 
-function Mcq({ q, value, onChange, disabled, other }) {
+function Mcq({ q, value, onChange, disabled, other, mineLabel }) {
   const revealed = q.answer != null;
   return (
     <div className="grid grid-cols-2 gap-3.5">
@@ -11,7 +11,8 @@ function Mcq({ q, value, onChange, disabled, other }) {
         const mine = value === i;
         const correct = revealed && q.answer === i;
         const hl = revealed ? correct : mine;
-        const tag = revealed ? (correct ? "الإجابة الصحيحة" : other === i ? "اختيار الفريق الآخر" : mine ? "اختياركم" : "") : mine ? "اختياركم" : "";
+        const myTag = mineLabel || "اختياركم";
+        const tag = revealed ? (correct ? "الإجابة الصحيحة" : other === i ? "اختيار الفريق الآخر" : mine ? myTag : "") : mine ? myTag : "";
         return (
           <button key={i} type="button" disabled={disabled} onClick={() => onChange?.(i)} data-testid={`mcq-option-${i}`}
             className="flex items-center gap-3.5 px-4 py-3.5 rounded-[20px] min-h-[76px] text-[21px] font-semibold text-right cursor-pointer disabled:cursor-default transition-transform hover:-translate-y-0.5"
@@ -69,8 +70,8 @@ function Match({ q, value, onChange, disabled }) {
   );
 }
 
-export function AnswerWidget({ q, value, onChange, disabled, other }) {
-  if (q.type === "mcq") return <Mcq q={q} value={value} onChange={onChange} disabled={disabled} other={other} />;
+export function AnswerWidget({ q, value, onChange, disabled, other, mineLabel }) {
+  if (q.type === "mcq") return <Mcq q={q} value={value} onChange={onChange} disabled={disabled} other={other} mineLabel={mineLabel} />;
   if (q.type === "tf") return <Tf q={q} value={value} onChange={onChange} disabled={disabled} />;
   if (q.type === "match") return <Match q={q} value={value} onChange={onChange} disabled={disabled} />;
   if (q.type === "fill") return (
