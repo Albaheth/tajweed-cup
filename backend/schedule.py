@@ -72,7 +72,8 @@ async def per_slot() -> int:
 
 async def round_queue(rnd: int) -> list:
     """مباريات الجولة التي يحدد النسقُ موعدها، بترتيب ثابت (رقم المباراة في التصفيات، ثم ترتيب الإنشاء)."""
-    ms = await db.matches.find({"round": rnd, "status": "scheduled", "time_override": {"$ne": True}}, NO_ID).to_list(500)
+    # كل مباريات الجولة غير المنتهية بترتيبها، ومنها ذات الوقت الخاص: تحتفظ بمكانها في الترتيب ولا يتغير وقتها
+    ms = await db.matches.find({"round": rnd, "status": "scheduled"}, NO_ID).to_list(500)
     return sorted(ms, key=lambda m: ((m.get("bracket") or {}).get("no", 0), m.get("created_at", ""), m["id"]))
 
 
@@ -91,9 +92,22 @@ async def apply_changes(changes: list):
         slots = c.get("slots") or [c["new"]]
         queue = await round_queue(c["round"])
         for i, m in enumerate(queue):
+            if m.get("time_override"):
+                continue
             # كل دفعة من k مباريات في موعد، والدفعة التالية في الموعد الذي يليه
             when = slots[min(i // k, len(slots) - 1)] if k else slots[0]
             await db.matches.update_one({"id": m["id"]}, {"$set": {"scheduled_at": when}})
+
+
+async def redistribute(rnd: int):
+    """يعيد توزيع مباريات جولة على مواعيدها: يبدأ من موعد الجولة ثم مواعيد النسق التالية الخالية."""
+    rd = await db.rounds.find_one({"round": rnd}, NO_ID)
+    if not rd:
+        return
+    sched = (await get_settings())["schedule"]
+    more = iter_slots(sched, rd["scheduled_at"], await busy_times(exclude_round=rnd))
+    slots = [rd["scheduled_at"]] + [next(more) for _ in range(await slots_needed(rnd, int(sched.get("per_slot") or 0)) - 1)]
+    await apply_changes([{"round": rnd, "new": rd["scheduled_at"], "slots": slots}])
 
 
 async def busy_times(exclude_round: Optional[int] = None, only_fixed: bool = False) -> set:

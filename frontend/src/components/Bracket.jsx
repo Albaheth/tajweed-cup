@@ -46,9 +46,11 @@ const MatchBox = ({ m, n, ...rest }) => {
       style={final ? { boxShadow: "0 0 0 2px #F0CF7A, 0 16px 34px rgba(201,150,46,0.22)" } : undefined}>
       <span className="absolute right-0 top-3 bottom-3 w-[5px] rounded-l-full" style={{ background: c.bar }} />
       <div className="flex items-center justify-between gap-2 px-1 mb-1">
-        <span className="text-[11.5px] font-extrabold px-2 py-0.5 rounded-full" style={{ background: c.soft, color: c.text }}>المباراة {m.no}</span>
+        <span className="text-[11.5px] font-extrabold px-2 py-0.5 rounded-full whitespace-nowrap shrink-0" style={{ background: c.soft, color: c.text }}>المباراة {m.no}</span>
         <span className="text-[11.5px] font-semibold truncate" style={{ color: c.text }}>{final ? "النهائي" : m.stage?.replace("مسار ", "")}</span>
-        <span className="text-[11px] text-[#5B6660] shrink-0" data-testid={`bracket-when-${m.no}`}>{fmtDate(m.scheduled_at)}</span>
+      </div>
+      <div className="px-1 mb-1 text-[11.5px] flex items-center gap-1.5" style={{ color: m.time_override ? "#8A6216" : "#5B6660", fontWeight: m.time_override ? 700 : 500 }} data-testid={`bracket-when-${m.no}`}>
+        <Icon name="clock" size={13} color={m.time_override ? "#C9962E" : "#9AA6A0"} />{fmtDate(m.scheduled_at)} · {fmtTime(m.scheduled_at)}{m.time_override ? " · وقت خاص" : ""}
       </div>
       <Side m={m} side="a" {...rest} />
       <div className="h-px bg-[#F0F3F1] mx-3" />
@@ -82,7 +84,7 @@ export function Bracket({ rounds = [], standings = [], editable = false, onSwap 
           <div key={r.round} className="flex flex-col gap-3" data-testid={`bracket-round-${r.round}`}>
             <div className="flex items-baseline justify-between px-1">
               <span className="text-[18px] font-extrabold">{titles[ri] || `الجولة ${r.round}`}</span>
-              <span className="text-[12px] text-[#5B6660]">{fmtTime(r.date)}</span>
+
             </div>
             <div className="flex flex-col justify-around flex-1 gap-3">
               {r.matches.map((m) => <MatchBox key={m.id} m={m} n={n} editable={editable} picked={picked} onPick={pick} onDropSwap={(a, b) => onSwap?.(a, b)} />)}

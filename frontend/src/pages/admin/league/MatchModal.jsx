@@ -105,8 +105,8 @@ export function MatchModal({ match, schools, onClose }) {
             <label className="label">المدرسة الثانية{sel("school_b_id", "match-school-b")}</label>
           </>
         )}
-        <label className="label">التاريخ<input type="date" className="field" disabled={locked} value={f.date} onChange={(e) => set("date", e.target.value)} data-testid="match-date" /></label>
-        <label className="label">الوقت (مسقط)<input type="time" className="field" disabled={locked} value={f.time} onChange={(e) => set("time", e.target.value)} data-testid="match-time" /></label>
+        <label className="label">تاريخ هذه المباراة<input type="date" className="field" disabled={locked || f.follow_round} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value, follow_round: false })} data-testid="match-date" /></label>
+        <label className="label">وقت هذه المباراة (مسقط)<input type="time" className="field" disabled={locked || f.follow_round} value={f.time} onChange={(e) => setF({ ...f, time: e.target.value, follow_round: false })} data-testid="match-time" /></label>
         <label className="label">الجولة<input type="number" className="field" disabled={locked || !!match.bracket} value={f.round} onChange={(e) => set("round", Number(e.target.value))} data-testid="match-round" /></label>
         <label className="label">الحالة
           <select className="field" disabled={locked} value={f.status} onChange={(e) => set("status", e.target.value)} data-testid="match-status"><option value="scheduled">مجدولة</option><option value="finished">انتهت (تسجيل نتيجة يدوياً)</option></select>
@@ -119,10 +119,16 @@ export function MatchModal({ match, schools, onClose }) {
         )}
       </div>
       {!locked && (
-        <label className="flex items-center gap-2 text-sm" data-testid="match-time-mode">
-          <input type="checkbox" checked={f.follow_round} onChange={(e) => set("follow_round", e.target.checked)} data-testid="match-follow-round" />
-          {match.time_override ? "لهذه المباراة موعد خاص · أعِدها إلى موعد الجولة" : "تتبع موعد الجولة · غيّر التاريخ أو الوقت لتحديد موعد خاص لهذه المباراة وحدها"}
-        </label>
+        <div className="flex items-center justify-between gap-3 rounded-2xl px-4 py-3 text-sm" style={{ background: match.time_override ? "#FBF1DA" : "#F7F9F8" }} data-testid="match-time-mode">
+          <span>{match.time_override
+            ? <><b className="text-[#8A6216]">لهذه المباراة وقت خاص</b> لا يتغير مع نسق الجدولة أو التأجيل.</>
+            : <>تتبع هذه المباراة موعد جولتها. لتحديد <b>وقت خاص لها وحدها</b> غيّر تاريخها أو وقتها أعلاه ثم احفظ.</>}</span>
+          {match.time_override && (
+            <label className="flex items-center gap-2 shrink-0 font-semibold cursor-pointer">
+              <input type="checkbox" checked={f.follow_round} onChange={(e) => setF({ ...f, follow_round: e.target.checked, ...(e.target.checked ? localParts(match.scheduled_at) : {}) })} data-testid="match-follow-round" />أعِدها إلى موعد الجولة
+            </label>
+          )}
+        </div>
       )}
       {match.status !== "scheduled" && <Link to={`/admin/matches/${match.id}/log`} className="btn btn-soft self-start no-underline text-sm" data-testid="match-log-link">سجل المباراة</Link>}
       <div className="flex flex-col gap-2 border-t border-[#F0F3F1] pt-4">
