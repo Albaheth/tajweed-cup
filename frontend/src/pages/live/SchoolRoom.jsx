@@ -6,7 +6,7 @@ import { api } from "@/lib/api";
 import { fmtDateTime, shortName } from "@/lib/fmt";
 import { useMatchSocket, useLocalDraft } from "@/lib/live";
 import { LiveVideo, isMeet } from "@/components/live/LiveVideo";
-import { QualityChip, ConnBadge, Celebration, G } from "@/components/live/LiveBits";
+import { QualityChip, ConnBadge, Celebration, ReconnectButton, DrawOverlay, G } from "@/components/live/LiveBits";
 import { WinCard } from "@/components/live/WinCard";
 import { PageHeader } from "@/components/DashLayout";
 import { SchoolBadge } from "@/components/Brand";
@@ -67,17 +67,21 @@ function TeamReady({ st, side }) {
   );
 }
 
-function Lobby({ st, role, rtt, send }) {
+function Lobby({ st, role, rtt, send, reconnect }) {
   const mine = st.ready[role];
+  const starter = st.starter ? st.match[`school_${st.starter}`]?.name : null;
   return (
     <div dir="rtl" className="min-h-screen min-w-[1280px] bg-[#F4F7F5] px-10 py-8 flex flex-col gap-6" data-testid="school-lobby">
-      <PageHeader kicker={`الجولة ${st.match.round} · ${fmtDateTime(st.match.scheduled_at)}`} title="قاعة الانتظار" sub="جهّزوا الكاميرا والميكروفون، ثم اضغطوا «جاهز». يبدأ المحكّم المباراة بعد جاهزية الفريقين." actions={<QualityChip rtt={rtt} testId="my-quality" />} />
+      <PageHeader kicker={`الجولة ${st.match.round} · ${fmtDateTime(st.match.scheduled_at)}`} title="قاعة الانتظار" sub="جهّزوا الكاميرا والميكروفون، ثم اضغطوا «جاهز». يبدأ المحكّم المباراة بعد جاهزية الفريقين." actions={<span className="flex gap-2 items-center"><QualityChip rtt={rtt} testId="my-quality" /><ReconnectButton reconnect={reconnect} /></span>} />
       <div className="grid grid-cols-[1.2fr_1fr] gap-6">
         <DeviceCheck />
         <div className="card rounded-[28px] p-6 flex flex-col gap-3">
           <div className="text-xl font-extrabold">{shortName(st.match.school_a?.name)} ضد {shortName(st.match.school_b?.name)}</div>
           <TeamReady st={st} side="a" />
           <TeamReady st={st} side="b" />
+          <div className={`rounded-2xl px-4 py-3 font-bold ${starter ? "text-[#0B5E45] bg-[#E3F4EC]" : "text-[#6B5320] bg-[#FBF1DA]"}`} data-testid="lobby-draw">
+            {starter ? `نتيجة القرعة: تبدأ ${starter}، ثم يتناوب الدور` : "القرعة: يجريها المحكّم لتحديد المدرسة التي تبدأ"}
+          </div>
           <div className="text-sm text-[#5B6660]">لجنة التحكيم: {st.judges.join("، ") || "—"} · {st.online.judges.length ? "متصلة" : "لم تتصل بعد"}</div>
           <button type="button" className={`btn ${mine ? "btn-soft" : "btn-primary"} text-lg py-4 mt-2`} onClick={() => send({ t: "ready", value: !mine })} data-testid="ready-toggle-button">
             <Icon name={mine ? "x" : "check"} size={20} />{mine ? "إلغاء الجاهزية" : "نحن جاهزون"}
@@ -127,17 +131,18 @@ function Finished({ st }) {
 
 export default function SchoolRoom() {
   const { mid } = useParams();
-  const { state: st, conn, denied, rtt, send } = useMatchSocket(mid, { onError: (t) => toast.error(t), onAlert: (m) => toast.info(m.text, { duration: 10000 }) });
+  const { state: st, conn, denied, rtt, send, reconnect } = useMatchSocket(mid, { onError: (t) => toast.error(t), onAlert: (m) => (m.level === "error" ? toast.error : toast.info)(m.text, { duration: 10000 }) });
   const ans = useSchoolAnswer(st, send, conn, mid);
   if (denied) return <div dir="rtl" className="min-h-screen grid place-items-center text-xl font-bold" data-testid="room-denied">{denied}</div>;
-  if (!st) return <div dir="rtl" className="min-h-screen grid place-items-center text-[#5B6660]">جارٍ الاتصال بالغرفة…</div>;
+  if (!st) return <div dir="rtl" className="min-h-screen grid place-items-center text-[#5B6660]">جارٍ الاتصال بالغرفة…<ConnBadge conn={conn} reconnect={reconnect} /></div>;
   const role = st.role;
   return (
     <>
-      {st.phase === "lobby" && <Lobby st={st} role={role} rtt={rtt} send={send} />}
-      {st.phase === "running" && <LiveVideo mid={mid} meet={isMeet(st)}><RoomStage st={st} role={role} {...ans} /></LiveVideo>}
+      {st.phase === "lobby" && <Lobby st={st} role={role} rtt={rtt} send={send} reconnect={reconnect} />}
+      {st.phase === "running" && <LiveVideo mid={mid} meet={isMeet(st)}><RoomStage st={st} role={role} {...ans} send={send} reconnect={reconnect} /></LiveVideo>}
       {st.phase === "finished" && <Finished st={st} />}
-      <ConnBadge conn={conn} />
+      <DrawOverlay st={st} />
+      <ConnBadge conn={conn} reconnect={reconnect} />
     </>
   );
 }

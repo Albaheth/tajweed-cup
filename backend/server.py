@@ -36,6 +36,8 @@ INDEXES: dict[str, list[IndexModel]] = {
     "messages": [IndexModel([("id", ASCENDING)], name="id", unique=True), IndexModel([("school_id", ASCENDING), ("created_at", DESCENDING)], name="school_created"), IndexModel([("read", ASCENDING)], name="read")],
     "audit_logs": [IndexModel([("id", ASCENDING)], name="id", unique=True)],
     "files": [IndexModel([("path", ASCENDING)], name="path", unique=True)],
+    "live_presence": [IndexModel([("sid", ASCENDING)], name="sid", unique=True), IndexModel([("mid", ASCENDING), ("seen", DESCENDING)], name="mid_seen")],
+    "live_answers": [IndexModel([("match_id", ASCENDING), ("qid", ASCENDING), ("side", ASCENDING)], name="match_q_side")],
 }
 
 

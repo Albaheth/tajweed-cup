@@ -1,27 +1,91 @@
-import { createContext, useContext, useEffect, useRef, useState } from "react";
-import { LiveKitRoom, RoomAudioRenderer, VideoTrack, useTracks, useLocalParticipant } from "@livekit/components-react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { LiveKitRoom, RoomAudioRenderer, VideoTrack, useTracks, useLocalParticipant, useConnectionState, useRemoteParticipants } from "@livekit/components-react";
 import { Track } from "livekit-client";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
+import { media, sideOf } from "@/lib/live";
 
 const LkOn = createContext(false);
+const LkCtl = createContext({ state: "off", peers: 0, retry: () => {} });
 
 export const isMeet = (st) => st?.video?.mode === "meet";
+
+// يبلّغ حالة الفيديو الفعلية: متصل، أو يعيد الاتصال، وكم طرفاً يرى هذا الجهاز
+function LkReporter({ onState }) {
+  const cs = useConnectionState();
+  const peers = useRemoteParticipants().length;
+  useEffect(() => { media.lk = cs; media.peers = peers; onState(cs, peers); }, [cs, peers, onState]);
+  return null;
+}
 
 // meet = true: المباراة تعمل عبر رابط جوجل ميت، فلا نتصل بفيديو المنصة ولا نشغّل الكاميرا مرتين
 export function LiveVideo({ mid, displayKey, publish = true, meet = false, children }) {
   const [auth, setAuth] = useState(null);
+  const [n, setN] = useState(0);              // رقم المحاولة: تغييره يبني اتصال الفيديو من جديد برمز جديد
+  const [lk, setLk] = useState({ state: "connecting", peers: 0 });
+  const nRef = useRef(0);
+  const retryT = useRef(null);
+  const alive = useRef(true);
+  const retry = useCallback(() => {
+    clearTimeout(retryT.current);
+    nRef.current += 1;
+    setN(nRef.current);
+  }, []);
+  const later = useCallback((ms) => { clearTimeout(retryT.current); retryT.current = setTimeout(() => alive.current && retry(), ms); }, [retry]);
   useEffect(() => {
-    if (meet) { setAuth({ enabled: false }); return; }
+    alive.current = true;
+    window.addEventListener("tj-revive-video", retry);
+    return () => { alive.current = false; clearTimeout(retryT.current); window.removeEventListener("tj-revive-video", retry); media.lk = null; media.peers = 0; };
+  }, [retry]);
+  useEffect(() => {
+    if (meet) { setAuth({ enabled: false }); media.lk = "meet"; media.peers = 0; return; }
+    let gone = false;
+    setAuth(null);
+    setLk({ state: "connecting", peers: 0 });
     const url = displayKey ? `/display/${mid}/lk-token?key=${encodeURIComponent(displayKey)}` : `/live/${mid}/lk-token`;
-    api.get(url).then((r) => setAuth(r.data)).catch(() => setAuth({ enabled: false }));
-  }, [mid, displayKey, meet]);
-  if (meet || !auth?.enabled) return <LkOn.Provider value={false}>{children}</LkOn.Provider>;
+    api.get(url).then((r) => { if (!gone) setAuth(r.data); }).catch(() => {
+      if (gone) return;
+      setAuth({ enabled: false, failed: true });
+      setLk({ state: "failed", peers: 0 });
+      media.lk = "failed";
+      later(5000);
+    });
+    return () => { gone = true; };
+  }, [mid, displayKey, meet, n, later]);
+  const onState = useCallback((state, peers) => setLk({ state, peers }), []);
+  const mine = n;
+  if (meet || !auth?.enabled) {
+    const state = meet ? "meet" : auth === null ? "connecting" : auth.failed ? "failed" : "off";
+    return <LkCtl.Provider value={{ state, peers: 0, retry }}><LkOn.Provider value={false}>{children}</LkOn.Provider></LkCtl.Provider>;
+  }
   return (
-    <LiveKitRoom token={auth.token} serverUrl={auth.url} connect video={publish} audio={publish} style={{ display: "contents" }}>
-      <LkOn.Provider value={true}>{children}</LkOn.Provider>
+    <LiveKitRoom key={n} token={auth.token} serverUrl={auth.url} connect video={publish} audio={publish}
+      options={{ adaptiveStream: true, dynacast: true }}
+      onDisconnected={() => { if (alive.current && nRef.current === mine) { setLk({ state: "disconnected", peers: 0 }); later(3000); } }}
+      onError={() => { if (alive.current && nRef.current === mine) setLk((x) => ({ ...x, state: "failed" })); }}
+      onMediaDeviceFailure={() => toast.error("تعذّر تشغيل الكاميرا أو الميكروفون: اسمح للمتصفح بهما، وتأكد أنهما غير مستخدمين في برنامج آخر")}
+      style={{ display: "contents" }}>
+      <LkOn.Provider value={true}><LkCtl.Provider value={{ ...lk, retry }}>{children}</LkCtl.Provider></LkOn.Provider>
       <RoomAudioRenderer />
+      <LkReporter onState={onState} />
     </LiveKitRoom>
+  );
+}
+
+const LK_LABEL = { connected: "الفيديو متصل", connecting: "يتصل الفيديو…", reconnecting: "يعيد الفيديو الاتصال…", disconnected: "انقطع الفيديو", failed: "تعذّر اتصال الفيديو" };
+
+// حالة الفيديو مع زر إعادة اتصاله: يظهر لكل طرف في غرفته
+export function VideoStatus({ dark = false }) {
+  const { state, peers, retry } = useContext(LkCtl);
+  if (state === "meet" || state === "off") return null;
+  const ok = state === "connected";
+  return (
+    <span className="flex items-center gap-1.5" data-testid="video-status">
+      <span className={`chip ${ok ? "chip-mint" : state === "connecting" || state === "reconnecting" ? "chip-gold" : "chip-red"}`}>
+        {LK_LABEL[state] || state}{ok ? ` · يرى ${peers}` : ""}
+      </span>
+      <button type="button" className={`chip border-0 cursor-pointer ${dark ? "bg-white/15 text-white" : "chip-gray"}`} onClick={retry} title="يعيد بناء اتصال الفيديو والصوت دون تحديث الصفحة" data-testid="video-retry-button">إعادة اتصال الفيديو</button>
+    </span>
   );
 }
 
@@ -31,7 +95,7 @@ const Silhouette = ({ w = 84 }) => (
 
 function LkTile({ match }) {
   const refs = useTracks([Track.Source.Camera]);
-  const ref = refs.find((r) => match(r.participant.identity));
+  const ref = refs.find((r) => match(r.participant.identity, sideOf(r.participant.identity)));
   if (!ref || ref.publication?.isMuted) return null;
   return <VideoTrack trackRef={ref} className="absolute inset-0 w-full h-full object-cover" />;
 }

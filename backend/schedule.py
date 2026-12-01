@@ -472,3 +472,60 @@ async def bracket_swap(body: SwapIn, _: dict = Depends(admin_dep)):
     ROOMS.pop(ma["id"], None)
     ROOMS.pop(mb["id"], None)
     return {"ok": True, "rounds": await rounds_view()}
+
+
+# ---------- إعادة مباراة منتهية ----------
+class ReplayIn(BaseModel):
+    date: str
+    time: str
+    reason: str
+    new_questions: bool = True
+
+
+@router.post("/matches/{mid}/replay")
+async def replay_match(mid: str, body: ReplayIn, user: dict = Depends(admin_dep)):
+    """إعادة مباراة منتهية في موعد جديد بقرار الإدارة (اعتراض على المادة العلمية مثلاً).
+    النتيجة السابقة لا تُمحى: تُحفظ كاملة في سجل الإعادات، والمعتمد نتيجة آخر مباراة تُلعب."""
+    m = await db.matches.find_one({"id": mid}, NO_ID)
+    if not m:
+        raise HTTPException(404, "المباراة غير موجودة")
+    if m["status"] != "finished":
+        raise HTTPException(400, "الإعادة للمباريات المنتهية فقط")
+    reason = body.reason.strip()
+    if len(reason) < 3:
+        raise HTTPException(400, "اكتب سبب الإعادة")
+    try:
+        when = local_to_utc_iso(body.date, body.time)
+    except ValueError:
+        raise HTTPException(400, "التاريخ أو الوقت غير صحيح")
+    # في التصفيات: المباريات التي تأخذ فائز هذه المباراة أو خاسرها يجب ألا تكون بدأت
+    deps = []
+    if m.get("bracket"):
+        no = m["bracket"]["no"]
+        for side in ("a", "b"):
+            async for nxt in db.matches.find({f"bracket.feed_{side}.no": no}, NO_ID):
+                if nxt["status"] != "scheduled" or (nxt.get("live") or {}).get("phase") not in (None, "lobby"):
+                    raise HTTPException(400, f"لا يمكن الإعادة: المباراة {nxt['bracket']['no']} التي تعتمد على نتيجتها بدأت أو انتهت")
+                deps.append((nxt["id"], side))
+    await backup(f"قبل إعادة مباراة الجولة {m['round']}")
+    archived = {k: m.get(k) for k in ("scheduled_at", "started_at", "started_by", "finished_at", "finished_by", "score_a", "score_b",
+                                       "correct_a", "correct_b", "winner_id", "ended_early", "log", "questions", "tiebreak_questions")}
+    archived.update({"replayed_at": now_iso(), "replayed_by": user["full_name"], "reason": reason})
+    await db.matches.update_one({"id": mid}, {
+        "$push": {"replays": archived},
+        "$set": {"status": "scheduled", "scheduled_at": when, "time_override": True, "score_a": 0, "score_b": 0, "tiebreak_questions": []},
+        "$unset": {k: "" for k in ("winner_id", "started_at", "started_by", "finished_at", "finished_by", "correct_a", "correct_b",
+                                   "ended_early", "log", "live", "live_hb", "ans_rev")},
+    })
+    await db.live_answers.delete_many({"match_id": mid})
+    for nid, side in deps:
+        await db.matches.update_one({"id": nid}, {"$set": {f"school_{side}_id": None}})
+    from live import ROOMS
+    ROOMS.pop(mid, None)
+    added = None
+    if body.new_questions:
+        # أسئلة جديدة لم ترها المدرستان: الأسئلة السابقة سُجّلت مستخدمة لهما
+        await db.matches.update_one({"id": mid}, {"$set": {"questions": []}})
+        from questions import autofill
+        added = await autofill(mid, user)
+    return {"ok": True, "scheduled_at": when, "questions": added}

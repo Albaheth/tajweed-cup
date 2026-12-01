@@ -47,30 +47,63 @@ def fresh_live(m: dict) -> dict:
     return {"phase": "lobby", "ready": {"a": False, "b": False}, "order": list(m.get("questions") or []), "idx": -1,
             "q": None, "timer": {"running": False, "deadline": None, "remaining": 0}, "pause_reason": None,
             "locked": False, "revealed": False, "results": {}, "edits": {}, "muted": {"a": False, "b": False},
-            "display": {"enabled": False, "key": secrets.token_urlsafe(12)}, "celebrate": None, "tiebreak": []}
+            "display": {"enabled": False, "key": secrets.token_urlsafe(12)}, "celebrate": None, "tiebreak": [],
+            "starter": None, "draw": None, "modes": {}, "revive": {"a": 0, "b": 0, "display": 0}, "notice": None, "rev": 0}
+
+
+def normalize(live: dict) -> dict:
+    """يضيف الحقول الجديدة لحالة مباراة حُفظت قبل هذا التحديث، دون المساس بنقاطها وأسئلتها."""
+    if "starter" not in live and live.get("phase") in ("running", "finished"):
+        live["legacy"] = True  # مباراة بدأت بالطريقة القديمة: تكمل بالإجابة للمدرستين معاً
+    for k, v in (("starter", None), ("draw", None), ("modes", {}), ("revive", {"a": 0, "b": 0, "display": 0}), ("notice", None), ("rev", 0)):
+        live.setdefault(k, v)
+    return live
+
+
+class Conflict(Exception):
+    pass
+
+
+PROC = secrets.token_hex(4)   # معرّف هذه العملية من عمليات الخادم
+PRESENCE_TTL = 15_000          # الطرف يُعد متصلاً إذا وصل نبضه خلال 15 ثانية
 
 
 class Room:
+    """غرفة المباراة. الحالة الحقيقية في قاعدة البيانات دائماً، لأن الخادم قد يعمل بأكثر من عملية:
+    كل إجراء يقرأ آخر حالة، ويحفظ برقم مراجعة (rev) فلا تطغى عملية على أخرى."""
+
     def __init__(self, m: dict):
         self.mid = m["id"]
         self.m = m
-        self.live = m.get("live") or fresh_live(m)
+        self.live = normalize(m.get("live") or fresh_live(m))
         self.socks: list[dict] = []
         self.lock = asyncio.Lock()
-        self.quality = {"a": None, "b": None}
+        self.sig = None
+
+    async def reload(self):
+        m = await db.matches.find_one({"id": self.mid}, {"_id": 0, "log": 0})
+        if not m:
+            raise ValueError("المباراة غير موجودة")
+        names = {k: v for k, v in self.m.items() if k.startswith("_name_")}
+        self.live = normalize(m.get("live") or fresh_live(m))
+        self.m = {**m, **names, "live": self.live}
 
     async def save(self):
-        await db.matches.update_one({"id": self.mid}, {"$set": {"live": self.live}})
-
-    def online(self, side):
-        return any(s["side"] == side for s in self.socks)
+        rev = int(self.live.get("rev") or 0)
+        new = {**self.live, "rev": rev + 1}
+        flt = {"id": self.mid, "live.rev": rev} if rev else {"id": self.mid, "live.rev": {"$in": [0, None]}}
+        res = await db.matches.update_one(flt, {"$set": {"live": new}})
+        if not res.matched_count:
+            raise Conflict()
+        self.live = new
+        self.m["live"] = new
 
 
 ROOMS: dict[str, Room] = {}
 
 
 async def get_room(mid: str) -> Room:
-    m = await db.matches.find_one({"id": mid}, NO_ID)
+    m = await db.matches.find_one({"id": mid}, {"_id": 0, "log": 0})
     if not m:
         raise HTTPException(404, "المباراة غير موجودة")
     if not (m.get("school_a_id") and m.get("school_b_id")):
@@ -79,9 +112,90 @@ async def get_room(mid: str) -> Room:
     if room is None:
         room = ROOMS[mid] = Room(m)
         if not m.get("live"):
-            await room.save()
-    room.m = {**m, "live": room.live}
+            try:
+                await room.save()
+            except Conflict:
+                pass
+    await room.reload()
     return room
+
+
+async def run_action(room: Room, fn) -> bool:
+    """ينفّذ إجراءً على آخر حالة محفوظة ثم يحفظه، ويعيد المحاولة إن سبقته عملية أخرى."""
+    for _ in range(4):
+        async with room.lock:
+            await room.reload()
+            try:
+                changed = await fn()
+                if not changed:
+                    return False
+                await room.save()
+                return True
+            except Conflict:
+                continue
+    raise ValueError("تزامن عدة أوامر في اللحظة نفسها، أعد المحاولة")
+
+
+def notify(live: dict, text: str, level: str = "warn", to=("judge",)):
+    """تنبيه يصل لكل المتصلين أياً كانت عملية الخادم التي يتصلون بها."""
+    n = ((live.get("notice") or {}).get("id") or 0) + 1
+    live["notice"] = {"id": n, "text": text, "level": level, "to": list(to), "at": ms()}
+
+
+# ---------- presence (مشترك بين عمليات الخادم) ----------
+async def presence(mid: str) -> list:
+    return await db.live_presence.find({"mid": mid, "seen": {"$gt": ms() - PRESENCE_TTL}}, NO_ID).to_list(100)
+
+
+def side_online(pres: list, side: str) -> bool:
+    return any(p["side"] == side for p in pres)
+
+
+def side_info(pres: list, side: str) -> dict:
+    rows = sorted([p for p in pres if p["side"] == side], key=lambda p: p.get("seen", 0), reverse=True)
+    return rows[0] if rows else {}
+
+
+def other(side: str) -> str:
+    return "b" if side == "a" else "a"
+
+
+# ---------- طريقة السؤال: بالدور، أو الأسبق بالضغط، أو للمدرستين معاً ----------
+MODES = ("turn", "buzz", "both")
+MODE_LABEL = {"turn": "بالدور", "buzz": "الأسبق بالضغط", "both": "للمدرستين معاً"}
+
+
+def qmode(live: dict, qid: str) -> str:
+    res = live["results"].get(qid) or {}
+    if res.get("mode"):
+        return res["mode"]
+    if live["modes"].get(qid):
+        return live["modes"][qid]
+    return "both" if (qid in live["tiebreak"] or live.get("legacy")) else "turn"
+
+
+def turn_owner(live: dict, idx: int) -> str:
+    """صاحب الدور: يبدأ الفائز بالقرعة، ثم يتناوب الدور على أسئلة «بالدور» وحدها."""
+    n = sum(1 for q in live["order"][:idx] if qmode(live, q) == "turn")
+    first = live.get("starter") or "a"
+    return first if n % 2 == 0 else other(first)
+
+
+def planned_owner(live: dict, idx: int):
+    qid = live["order"][idx]
+    res = live["results"].get(qid) or {}
+    if "owner" in res:
+        return res["owner"]
+    return turn_owner(live, idx) if qmode(live, qid) == "turn" else None
+
+
+def q_done(live: dict, qid: str) -> bool:
+    res = live["results"].get(qid) or {}
+    if res.get("skipped"):
+        return True
+    if qmode(live, qid) == "both":
+        return bool(res.get("a") and res.get("b"))
+    return bool(res.get("owner") and res.get(res["owner"]))
 
 
 async def effective_judges(m: dict) -> list:
@@ -179,8 +293,9 @@ def match_stats(m: dict) -> dict:
     return out
 
 
-async def snapshot(room: Room, role: str) -> dict:
+async def snapshot(room: Room, role: str, pres: list | None = None) -> dict:
     m, live = room.m, room.live
+    pres = await presence(room.mid) if pres is None else pres
     schools = {s["id"]: s for s in await db.schools.find({"id": {"$in": [m["school_a_id"], m["school_b_id"]]}}, {**SCHOOL_BRIEF, "students": 1}).to_list(2)}
     jids = await effective_judges(m)
     names = {u["id"]: u["full_name"] for u in await db.users.find({"id": {"$in": jids}}, {"_id": 0, "id": 1, "full_name": 1}).to_list(50)}
@@ -188,7 +303,9 @@ async def snapshot(room: Room, role: str) -> dict:
     ans = await answers_for(room.mid, q["id"]) if q else {}
     qs = {x["id"]: x for x in await db.questions.find({"id": {"$in": live["order"]}}, {"_id": 0, "id": 1, "type": 1, "text": 1, "points": 1, "time": 1}).to_list(200)}
     queue = [{**qs.get(i, {"id": i, "type": "essay", "text": "سؤال محذوف"}), **(live["edits"].get(i) or {}), "tiebreak": i in live["tiebreak"],
-              "done": bool((live["results"].get(i) or {}).get("a") and (live["results"].get(i) or {}).get("b"))} for i in live["order"]]
+              "mode": qmode(live, i), "owner": planned_owner(live, n), "done": q_done(live, i)} for n, i in enumerate(live["order"])]
+    res = live["results"].get(q["id"], {}) if q else {}
+    notice = live.get("notice")
     out = {
         "match": {"id": m["id"], "round": m["round"], "scheduled_at": m["scheduled_at"], "status": m["status"],
                   "school_a": schools.get(m["school_a_id"]), "school_b": schools.get(m["school_b_id"]),
@@ -196,11 +313,14 @@ async def snapshot(room: Room, role: str) -> dict:
         "role": role, "phase": live["phase"], "ready": live["ready"], "idx": live["idx"], "total": len(live["order"]),
         "timer": live["timer"], "now": ms(), "pause_reason": live["pause_reason"], "locked": live["locked"], "revealed": live["revealed"],
         "muted": live["muted"], "celebrate": live["celebrate"], "score": scores(live),
-        "online": {"a": room.online("a"), "b": room.online("b"), "judges": sorted({s["name"] for s in room.socks if s["side"] == "judge"}),
-                   "display": sum(1 for s in room.socks if s["side"] == "display")},
+        "online": {"a": side_online(pres, "a"), "b": side_online(pres, "b"), "judges": sorted({p["name"] for p in pres if p["side"] == "judge"}),
+                   "display": sum(1 for p in pres if p["side"] == "display")},
         "judges": [names.get(j, "—") for j in jids], "lk": lk_enabled(), "video": await video_for(room.mid, live), "early": is_early(live) if live["phase"] == "running" else False,
         "stats": match_stats(m) if live["phase"] == "finished" else None, "ended_early": m.get("ended_early"),
-        "results": live["results"].get(q["id"], {}) if q else {},
+        "results": res, "starter": live.get("starter"), "draw": live.get("draw"), "legacy": bool(live.get("legacy")),
+        "qmode": qmode(live, q["id"]) if q else None, "owner": res.get("owner") if q else None,
+        "revive": (live.get("revive") or {}).get(role, 0), "revive_kind": (live.get("revive_kind") or {}).get(role),
+        "notice": notice if notice and role in notice.get("to", []) else None,
         "dots": [("done" if x["done"] else "now" if i == live["idx"] else "next") for i, x in enumerate(queue)],
     }
     if q:
@@ -213,15 +333,21 @@ async def snapshot(room: Room, role: str) -> dict:
         out["question"] = pub
         out["status"] = {s: ans_status(ans.get(s), live["locked"]) for s in ("a", "b")}
     if role == "judge":
-        out.update({"queue": queue, "full_question": q, "quality": room.quality, "display": live["display"],
+        media = {s: {k: side_info(pres, s).get(k) for k in ("lk", "peers", "rtt")} for s in ("a", "b")}
+        out.update({"queue": queue, "full_question": q, "quality": {s: media[s]["rtt"] for s in ("a", "b")}, "media": media, "display": live["display"],
                     "answers": {s: {"value": (ans.get(s) or {}).get("value"), "auto": auto_grade(q, (ans.get(s) or {}).get("value")) if q else None} for s in ("a", "b")},
                     "bank": {"unused": await db.questions.count_documents({"deleted": {"$ne": True}, "usage.0": {"$exists": False}}),
                              "used": await db.questions.count_documents({"deleted": {"$ne": True}, "usage.0": {"$exists": True}})}})
-    elif role in ("a", "b") and q:
+    if q and role in ("a", "b", "display") and qmode(live, q["id"]) != "both" and res.get("owner") and res["owner"] != role:
+        # المدرسة الأخرى وشاشة العرض ترى إجابة صاحب الدور بعد أن يؤكدها، ثم حكم اللجنة
+        oa = ans.get(res["owner"]) or {}
+        if oa.get("submitted"):
+            out["owner_answer"] = oa.get("value")
+            out["owner_submitted"] = True
+    if role in ("a", "b") and q:
         out["mine"] = (ans.get(role) or {}).get("value")
         if live["revealed"]:
-            other = "b" if role == "a" else "a"
-            out["other"] = (ans.get(other) or {}).get("value")
+            out["other"] = (ans.get(other(role)) or {}).get("value")
     elif role == "display" and q and live["revealed"]:
         out["answers"] = {s: (ans.get(s) or {}).get("value") for s in ("a", "b")}
     return clean(out)
@@ -234,18 +360,20 @@ async def send(sock: dict, msg: dict):
         pass
 
 
+async def room_sig(room: Room, pres: list) -> tuple:
+    """بصمة ما يراه المتصلون: إذا تغيّرت أُعيد البث."""
+    return (room.live.get("rev"), room.m.get("ans_rev"), room.m.get("status"),
+            tuple(sorted((p["side"], p["name"], p.get("lk") or "", p.get("peers") or 0, (p.get("rtt") or 0) // 150) for p in pres)))
+
+
 async def broadcast(room: Room):
+    pres = await presence(room.mid)
+    room.sig = await room_sig(room, pres)
     cache = {}
     for s in list(room.socks):
         if s["side"] not in cache:
-            cache[s["side"]] = await snapshot(room, s["side"])
+            cache[s["side"]] = await snapshot(room, s["side"], pres)
         await send(s, {"t": "state", "state": cache[s["side"]]})
-
-
-async def alert(room: Room, text: str, level: str = "warn", to=("judge",)):
-    for s in list(room.socks):
-        if s["side"] in to:
-            await send(s, {"t": "alert", "text": text, "level": level})
 
 
 def pause(live: dict, reason: str | None):
@@ -275,7 +403,7 @@ async def lk_mute(room: Room, side: str, muted: bool):
         async with lkapi.LiveKitAPI(LK_URL, LK_KEY, LK_SECRET) as lk:
             res = await lk.room.list_participants(lkapi.ListParticipantsRequest(room=name))
             for p in res.participants:
-                if p.identity == f"school-{side}":
+                if p.identity == f"school-{side}" or p.identity.startswith(f"school-{side}-"):
                     for t in p.tracks:
                         if t.type == 0:
                             await lk.room.mute_published_track(lkapi.MuteRoomTrackRequest(room=name, identity=p.identity, track_sid=t.sid, muted=muted))
@@ -309,7 +437,7 @@ async def build_log(room: Room) -> list:
         q = {**qs.get(qid, {"id": qid, "type": "essay", "text": "سؤال محذوف"}), **(live["edits"].get(qid) or {})}
         res = live["results"].get(qid) or {}
         row = {"n": n + 1, "id": qid, "type": q["type"], "text": q["text"], "points": q.get("points"), "tiebreak": qid in live["tiebreak"],
-               "shown_at": res.get("shown_at"), "question": q}
+               "shown_at": res.get("shown_at"), "question": q, "mode": qmode(live, qid), "owner": res.get("owner"), "skipped": bool(res.get("skipped"))}
         for side in ("a", "b"):
             a, r = answers.get((qid, side)) or {}, res.get(side) or {}
             taken = None
@@ -322,13 +450,25 @@ async def build_log(room: Room) -> list:
 
 
 # ---------- actions ----------
-async def judge_action(room: Room, user: dict, msg: dict):
+async def judge_action(room: Room, user: dict, msg: dict) -> bool:
     live, t = room.live, msg.get("t")
     if room.m["status"] == "finished":
         raise ValueError("انتهت المباراة")
-    if t == "start":
+    if t == "draw":
+        # القرعة: مرة واحدة قبل أول سؤال، والنتيجة ثابتة
+        if live.get("starter"):
+            raise ValueError("أُجريت القرعة بالفعل")
+        if live["idx"] >= 0:
+            raise ValueError("لا قرعة بعد عرض الأسئلة")
+        side = random.choice(("a", "b"))
+        live["starter"] = side
+        live["draw"] = {"side": side, "at": ms(), "by": user["full_name"]}
+        notify(live, f"نتيجة القرعة: تبدأ {side_name(room, side)}", "info", to=("a", "b", "display", "judge"))
+    elif t == "start":
         if live["phase"] != "lobby":
             raise ValueError("المباراة بدأت بالفعل")
+        if not live.get("starter"):
+            raise ValueError("أجرِ القرعة أولاً لتحديد المدرسة التي تبدأ")
         if not (live["ready"]["a"] and live["ready"]["b"]) and not msg.get("override"):
             raise ValueError("لم يجهز الفريقان بعد")
         order = list((await db.matches.find_one({"id": room.mid}, {"_id": 0, "questions": 1}) or {}).get("questions") or [])
@@ -347,28 +487,32 @@ async def judge_action(room: Room, user: dict, msg: dict):
             e["points"] = max(0.5, float(e["points"]))
         if "time" in e:
             e["time"] = max(5, int(e["time"]))
-        live["edits"][qid] = {**(live["edits"].get(qid) or {}), **e}
+        if e:
+            live["edits"][qid] = {**(live["edits"].get(qid) or {}), **e}
+        if msg.get("mode") in MODES:
+            live["modes"][qid] = msg["mode"]
     elif t == "show":
         if live["phase"] != "running":
             raise ValueError("ابدأ المباراة أولاً")
         nxt = live["idx"] + 1
         if nxt >= len(live["order"]):
             raise ValueError("لا يوجد سؤال تالٍ، استدعِ سؤالاً ترجيحياً أو أنهِ المباراة")
-        if live["idx"] >= 0:
-            cur = live["results"].get(live["order"][live["idx"]]) or {}
-            if not (cur.get("a") and cur.get("b")):
-                raise ValueError("اعتمد إجابتي الفريقين أولاً")
+        if live["idx"] >= 0 and not q_done(live, live["order"][live["idx"]]):
+            raise ValueError("اعتمد إجابة السؤال الحالي أولاً")
+        mode = qmode(live, live["order"][nxt])
+        owner = turn_owner(live, nxt) if mode == "turn" else None
         live["idx"] = nxt
         q = await current_question(room)
-        live["results"].setdefault(q["id"], {})["shown_at"] = ms()
+        live["results"][q["id"]] = {**(live["results"].get(q["id"]) or {}), "shown_at": ms(), "mode": mode, "owner": owner}
         live["timer"] = {"running": True, "deadline": ms() + int(q.get("time") or 60) * 1000, "remaining": int(q.get("time") or 60)}
         live.update({"locked": False, "revealed": False, "celebrate": None, "pause_reason": None})
     elif t == "pause":
         pause(live, "أوقفه المحكّم")
     elif t == "resume":
-        if not live["timer"]["running"] and live["timer"]["remaining"] > 0 and not live["locked"]:
-            live["timer"] = {"running": True, "deadline": ms() + live["timer"]["remaining"] * 1000, "remaining": live["timer"]["remaining"]}
-            live["pause_reason"] = None
+        if live["timer"]["running"] or live["timer"]["remaining"] <= 0 or live["locked"]:
+            return False
+        live["timer"] = {"running": True, "deadline": ms() + live["timer"]["remaining"] * 1000, "remaining": live["timer"]["remaining"]}
+        live["pause_reason"] = None
     elif t == "add_time":
         tm, sec = live["timer"], int(msg.get("sec") or 30)
         if tm["running"]:
@@ -382,17 +526,34 @@ async def judge_action(room: Room, user: dict, msg: dict):
     elif t == "reveal":
         pause(live, None)
         live["locked"] = live["revealed"] = True
+    elif t == "skip":
+        # «الأسبق بالضغط» ولم يضغط أحد: يُغلق السؤال دون نقاط
+        q = await current_question(room)
+        if not q or q_done(live, q["id"]):
+            raise ValueError("لا يوجد سؤال مفتوح")
+        res = live["results"].setdefault(q["id"], {})
+        if res.get("owner"):
+            raise ValueError("ضغطت مدرسة بالفعل: اعتمد إجابتها")
+        pause(live, None)
+        live["locked"] = True
+        res.update({"skipped": True, "skipped_by": user["full_name"], "at": now_iso()})
     elif t == "verdict":
         side, verdict = msg.get("side"), msg.get("verdict")
         q = await current_question(room)
         if not q or side not in ("a", "b") or verdict not in ("correct", "half", "wrong"):
             raise ValueError("طلب غير صالح")
         res = live["results"].setdefault(q["id"], {})
+        mode = qmode(live, q["id"])
+        if mode != "both" and res.get("owner") != side:
+            raise ValueError("هذا السؤال ليس لهذه المدرسة")
         if res.get(side):
             raise ValueError(f"اعتمدها {res[side]['by_name']} مسبقاً")
         pts = float(q.get("points") or 1)
         points = pts if verdict == "correct" else pts / 2 if verdict == "half" else 0
         res[side] = {"verdict": verdict, "points": points, "by": user["id"], "by_name": user["full_name"], "at": now_iso()}
+        if mode != "both":
+            pause(live, None)
+            live["locked"] = True
         if points:
             live["celebrate"] = {"side": side, "points": points, "name": side_name(room, side), "at": ms()}
     elif t == "mute":
@@ -407,9 +568,17 @@ async def judge_action(room: Room, user: dict, msg: dict):
             raise ValueError("لا توجد أسئلة متاحة من هذا النوع لم يرها الفريقان")
         live["order"].append(qid)
         live["tiebreak"].append(qid)
-        await db.matches.update_one({"id": room.mid}, {"$push": {"tiebreak_questions": qid}})
+        await db.matches.update_one({"id": room.mid}, {"$addToSet": {"tiebreak_questions": qid}})
     elif t == "display":
         live["display"]["enabled"] = bool(msg.get("enabled"))
+    elif t == "revive":
+        # إحياء اتصال طرف: يعيد جهازه الاتصال بالغرفة والفيديو، أو يحدّث الصفحة كاملة
+        side = msg.get("side")
+        if side not in ("a", "b", "display"):
+            raise ValueError("طلب غير صالح")
+        rv = live.setdefault("revive", {})
+        rv[side] = int(rv.get(side) or 0) + 1
+        live.setdefault("revive_kind", {})[side] = "reload" if msg.get("kind") == "reload" else "soft"
     elif t == "video":
         # تحويل الاتصال أثناء المباراة دون المساس بالمؤقت أو الأسئلة أو النقاط
         mode = msg.get("mode")
@@ -418,20 +587,19 @@ async def judge_action(room: Room, user: dict, msg: dict):
         if mode == "meet" and not (await video_for(room.mid))["has_link"]:
             raise ValueError("لا يوجد رابط جوجل ميت: أضف الرابط الاحتياطي العام في إعدادات الدوري")
         live["video_override"] = mode
-        text = ("تحوّل الاتصال إلى جوجل ميت: اضغطوا «افتح الاجتماع هنا» في مكان الفيديو" if mode == "meet"
-                else "عاد الاتصال إلى فيديو المنصة: أغلقوا نافذة جوجل ميت")
-        await alert(room, text, "info", to=("a", "b", "display", "judge"))
+        notify(live, "تحوّل الاتصال إلى جوجل ميت: اضغطوا «افتح الاجتماع هنا» في مكان الفيديو" if mode == "meet"
+               else "عاد الاتصال إلى فيديو المنصة: أغلقوا نافذة جوجل ميت", "info", to=("a", "b", "display", "judge"))
     elif t == "finish":
         await finish(room, user, (msg.get("reason") or "").strip())
     else:
         raise ValueError("إجراء غير معروف")
+    return True
 
 
 def is_early(live: dict) -> bool:
     if live["idx"] < len(live["order"]) - 1:
         return True
-    cur = live["results"].get(live["order"][live["idx"]]) or {} if live["idx"] >= 0 else {}
-    return not (cur.get("a") and cur.get("b"))
+    return live["idx"] < 0 or not q_done(live, live["order"][live["idx"]])
 
 
 async def finish(room: Room, user: dict, reason: str):
@@ -448,19 +616,26 @@ async def finish(room: Room, user: dict, reason: str):
     live["phase"] = "finished"
     m = room.m
     shown = live["order"][: live["idx"] + 1]
+    win = "a" if sc["a"] > sc["b"] else "b"
+    live["celebrate"] = {"side": win, "points": 0, "name": side_name(room, win), "at": ms(), "final": True}
     upd = {"status": "finished", "score_a": sc["a"], "score_b": sc["b"], "correct_a": sc["correct_a"], "correct_b": sc["correct_b"],
-           "winner_id": m["school_a_id"] if sc["a"] > sc["b"] else m["school_b_id"], "finished_at": now_iso(), "finished_by": user["full_name"],
-           "log": await build_log(room), "live": live,
+           "winner_id": m["school_a_id"] if win == "a" else m["school_b_id"], "finished_at": now_iso(), "finished_by": user["full_name"],
+           "log": await build_log(room),
            "ended_early": {"reason": reason, "by": user["full_name"], "at": now_iso(), "shown": len(shown), "total": len(live["order"])} if early else None}
-    await db.matches.update_one({"id": room.mid}, {"$set": upd})
-    room.m.update(upd)
+    # الحفظ برقم المراجعة: إن سبقتنا عملية أخرى لا تُعتمد النتيجة مرتين
+    rev = int(live.get("rev") or 0)
+    new = {**live, "rev": rev + 1}
+    res = await db.matches.update_one({"id": room.mid, "status": {"$ne": "finished"}, "live.rev": rev}, {"$set": {**upd, "live": new}})
+    if not res.matched_count:
+        raise Conflict()
+    room.live = new
+    room.m.update({**upd, "live": new})
     await record_usage({**m, "questions": shown, "tiebreak_questions": []})
     from schedule import advance
     await advance({**m, **upd})
-    live["celebrate"] = {"side": "a" if sc["a"] > sc["b"] else "b", "points": 0, "name": side_name(room, "a" if sc["a"] > sc["b"] else "b"), "at": ms(), "final": True}
 
 
-async def school_action(room: Room, side: str, msg: dict):
+async def school_action(room: Room, side: str, msg: dict) -> bool:
     live, t = room.live, msg.get("t")
     if t == "ready":
         if live["phase"] != "lobby":
@@ -468,12 +643,32 @@ async def school_action(room: Room, side: str, msg: dict):
         live["ready"][side] = bool(msg.get("value"))
         return True
     q = await current_question(room)
+    if not q or live["locked"] or live["revealed"] or live["phase"] != "running":
+        raise ValueError("انتهى وقت الإجابة")
+    res = live["results"].setdefault(q["id"], {})
+    mode = qmode(live, q["id"])
+    if t == "buzz":
+        if mode != "buzz":
+            raise ValueError("هذا السؤال ليس بطريقة الأسبق")
+        if res.get("owner"):
+            raise ValueError("سبقتكم المدرسة الأخرى" if res["owner"] != side else "لكم الإجابة الآن")
+        res.update({"owner": side, "buzz_at": ms()})
+        tm = int(q.get("time") or 60)
+        live["timer"] = {"running": True, "deadline": ms() + tm * 1000, "remaining": tm}
+        live["pause_reason"] = None
+        notify(live, f"ضغطت {side_name(room, side)} أولاً، والإجابة لها", "info", to=("a", "b", "display", "judge"))
+        return True
     if t in ("draft", "submit"):
-        if not q or live["locked"] or live["revealed"] or live["phase"] != "running":
-            raise ValueError("انتهى وقت الإجابة")
-        if (live["results"].get(q["id"]) or {}).get(side):
+        if mode == "turn" and res.get("owner") != side:
+            raise ValueError("هذا السؤال للمدرسة الأخرى")
+        if mode == "buzz" and res.get("owner") != side:
+            raise ValueError("اضغطوا «نطلب الإجابة» أولاً" if not res.get("owner") else "سبقتكم المدرسة الأخرى")
+        if res.get(side):
             raise ValueError("اعتُمدت إجابتكم بالفعل")
         flt = {"match_id": room.mid, "qid": q["id"], "side": side}
+        if mode != "both" and ((await db.live_answers.find_one(flt, {"_id": 0, "submitted": 1})) or {}).get("submitted"):
+            # بالدور أو الأسبق: الإجابة نهائية بعد تأكيدها، لأن المدرسة الأخرى تراها
+            raise ValueError("أُرسلت إجابتكم وهي نهائية")
         upd = {"updated_at": ms()}
         if t == "draft":
             upd["value"] = msg.get("value")
@@ -482,6 +677,7 @@ async def school_action(room: Room, side: str, msg: dict):
                 upd["value"] = msg.get("value")
             upd.update({"submitted": True, "submitted_at": ms()})
         await db.live_answers.update_one(flt, {"$set": upd}, upsert=True)
+        await db.matches.update_one({"id": room.mid}, {"$inc": {"ans_rev": 1}})
         if t == "draft":
             ans = await answers_for(room.mid, q["id"])
             for s in room.socks:
@@ -497,43 +693,65 @@ async def school_action(room: Room, side: str, msg: dict):
 async def on_disconnect(room: Room, sock: dict):
     if sock in room.socks:
         room.socks.remove(sock)
+    await db.live_presence.delete_one({"sid": sock["sid"]})
     side = sock["side"]
-    if side in ("a", "b") and not room.online(side):
-        live = room.live
-        if live["phase"] == "running" and live["timer"]["running"]:
-            pause(live, f"انقطع اتصال {side_name(room, side)}")
-            await room.save()
-        await alert(room, f"انقطع اتصال {side_name(room, side)}، أُوقف المؤقت تلقائياً", "error")
-    await broadcast(room)
+    if side in ("a", "b") and not side_online(await presence(room.mid), side):
+        async def lost():
+            live = room.live
+            if live["phase"] == "running" and live["timer"]["running"]:
+                pause(live, f"انقطع اتصال {side_name(room, side)}")
+            notify(live, f"انقطع اتصال {side_name(room, side)}" + ("، أُوقف المؤقت تلقائياً" if live["phase"] == "running" else ""), "error")
+            return True
+        try:
+            await run_action(room, lost)
+        except Exception:
+            pass
+    if room.socks:
+        await broadcast(room)
+
+
+async def touch(sock: dict, room: Room, extra: dict | None = None):
+    await db.live_presence.update_one({"sid": sock["sid"]}, {"$set": {"mid": room.mid, "side": sock["side"], "name": sock["name"], "uid": sock["uid"],
+                                                                     "proc": PROC, "seen": ms(), **(extra or {})}}, upsert=True)
 
 
 async def ws_loop(ws: WebSocket, room: Room, sock: dict, user: dict | None):
+    side = sock["side"]
+    was_online = side_online(await presence(room.mid), side)
     room.socks.append(sock)
-    if sock["side"] in ("a", "b") and sum(1 for s in room.socks if s["side"] == sock["side"]) == 1 and room.live["pause_reason"]:
-        await alert(room, f"عاد اتصال {side_name(room, sock['side'])}، يمكنك استئناف المؤقت", "info")
+    await touch(sock, room)
+    if side in ("a", "b") and not was_online and room.live["pause_reason"]:
+        async def back():
+            notify(room.live, f"عاد اتصال {side_name(room, side)}، يمكنك استئناف المؤقت", "info")
+            return True
+        try:
+            await run_action(room, back)
+        except Exception:
+            pass
     await broadcast(room)
     try:
         while True:
             msg = await ws.receive_json()
             if msg.get("t") == "ping":
-                if sock["side"] in ("a", "b") and msg.get("rtt") is not None:
-                    room.quality[sock["side"]] = int(msg["rtt"])
+                extra = {}
+                if msg.get("rtt") is not None:
+                    extra["rtt"] = int(msg["rtt"])
+                if msg.get("lk") is not None:
+                    extra["lk"] = str(msg["lk"])[:20]
+                    extra["peers"] = int(msg.get("peers") or 0)
+                await touch(sock, room, extra)
                 await send(sock, {"t": "pong", "ts": msg.get("ts")})
                 continue
-            if sock["side"] == "display":
+            if side == "display":
                 continue
-            async with room.lock:
-                try:
-                    if sock["side"] == "judge":
-                        await judge_action(room, user, msg)
-                        changed = True
-                    else:
-                        changed = await school_action(room, sock["side"], msg)
-                    if changed:
-                        await room.save()
-                except ValueError as exc:
-                    await send(sock, {"t": "error", "text": str(exc)})
-                    continue
+            try:
+                if side == "judge":
+                    changed = await run_action(room, lambda: judge_action(room, user, msg))
+                else:
+                    changed = await run_action(room, lambda: school_action(room, side, msg))
+            except ValueError as exc:
+                await send(sock, {"t": "error", "text": str(exc)})
+                continue
             if changed:
                 await broadcast(room)
     except (WebSocketDisconnect, RuntimeError):
@@ -571,41 +789,84 @@ async def match_ws(ws: WebSocket, mid: str, token: str = "", key: str = ""):
             await ws.close(4403)
             return
         name = user["full_name"]
-    await ws_loop(ws, room, {"ws": ws, "side": side, "name": name, "uid": (user or {}).get("id")}, user)
+    await ws_loop(ws, room, {"ws": ws, "side": side, "name": name, "uid": (user or {}).get("id"), "sid": secrets.token_hex(8)}, user)
+
+
+async def expire_timers():
+    """انتهاء المؤقت: تقوم به أي عملية من عمليات الخادم، ويُحفظ مرة واحدة برقم المراجعة."""
+    now = ms()
+    for m in await db.matches.find({"live.phase": "running", "live.timer.running": True, "live.timer.deadline": {"$lte": now}}, {"_id": 0, "id": 1}).to_list(50):
+        try:
+            room = await get_room(m["id"])
+            if not room.m.get("_name_a"):
+                await load_names(room)
+
+            async def expire():
+                t = room.live["timer"]
+                if not (t["running"] and t["deadline"] and t["deadline"] <= ms()):
+                    return False
+                t.update({"running": False, "deadline": None, "remaining": 0})
+                room.live["locked"] = True
+                return True
+            if await run_action(room, expire) and room.socks:
+                await broadcast(room)
+        except Exception:
+            continue
+
+
+async def sync_rooms():
+    """يرى تغييرات العمليات الأخرى (إجراء، إجابة، دخول أو خروج طرف) ويعيد البث لمتصلي هذه العملية."""
+    for room in [r for r in list(ROOMS.values()) if r.socks]:
+        try:
+            m = await db.matches.find_one({"id": room.mid}, {"_id": 0, "live.rev": 1, "ans_rev": 1, "status": 1})
+            if not m:
+                continue
+            pres = await presence(room.mid)
+            room.m["ans_rev"] = m.get("ans_rev")
+            sig = (((m.get("live") or {}).get("rev")), m.get("ans_rev"), m.get("status"),
+                   tuple(sorted((p["side"], p["name"], p.get("lk") or "", p.get("peers") or 0, (p.get("rtt") or 0) // 150) for p in pres)))
+            if sig != room.sig:
+                async with room.lock:
+                    await room.reload()
+                await broadcast(room)
+        except Exception:
+            continue
 
 
 async def ticker():
     n = 0
     while True:
-        await asyncio.sleep(1)
+        await asyncio.sleep(0.5)
         n += 1
-        for room in list(ROOMS.values()):
-            t = room.live["timer"]
-            if t["running"] and n % 2 == 0:
-                await db.matches.update_one({"id": room.mid}, {"$set": {"live_hb": ms()}})
-            if t["running"] and t["deadline"] and t["deadline"] <= ms():
-                async with room.lock:
-                    t.update({"running": False, "deadline": None, "remaining": 0})
-                    room.live["locked"] = True
-                    await room.save()
-                await broadcast(room)
-        if n % 60 == 0:
-            await track_lk_minutes()
+        try:
+            await sync_rooms()
+            if n % 2 == 0:
+                await expire_timers()
+            if n % 4 == 0:
+                await db.matches.update_many({"live.phase": "running", "live.timer.running": True}, {"$set": {"live_hb": ms()}})
+            if n % 120 == 0:
+                await db.live_presence.delete_many({"seen": {"$lt": ms() - 10 * 60_000}})
+                await track_lk_minutes()
+        except Exception:
+            continue
 
 
 TECH_PAUSE = "توقف مؤقت لسبب تقني"
 
 
 async def recover_rooms():
+    # يُوقف المؤقت فقط إذا كان الخادم كله متوقفاً فعلاً (لا نبض منذ 8 ثوانٍ)،
+    # حتى لا توقف عمليةٌ تبدأ مباراةً تديرها عملية أخرى سليمة
     for m in await db.matches.find({"live.phase": "running", "status": "live"}, NO_ID).to_list(100):
-        live, t = m["live"], m["live"]["timer"]
+        live, t = normalize(m["live"]), m["live"]["timer"]
+        hb = m.get("live_hb") or 0
+        if ms() - hb < 8000:
+            continue
         if t.get("running") and t.get("deadline"):
-            hb = m.get("live_hb") or ms()
-            t.update({"running": False, "remaining": max(0, round((t["deadline"] - min(hb, t["deadline"])) / 1000)), "deadline": None})
+            t.update({"running": False, "remaining": max(0, round((t["deadline"] - min(hb or ms(), t["deadline"])) / 1000)), "deadline": None})
         live["pause_reason"] = TECH_PAUSE
-        await db.matches.update_one({"id": m["id"]}, {"$set": {"live": live}})
-        room = ROOMS[m["id"]] = Room({**m, "live": live})
-        await load_names(room)
+        rev = int(live.get("rev") or 0)
+        await db.matches.update_one({"id": m["id"], "live.rev": m["live"].get("rev")}, {"$set": {"live": {**live, "rev": rev + 1}}})
 
 
 def month_key() -> str:
@@ -615,20 +876,23 @@ def month_key() -> str:
 async def track_lk_minutes():
     if not lk_enabled():
         return
-    active = [r for r in ROOMS.values() if r.live["phase"] in ("lobby", "running") and r.socks]
-    if not active:
+    minute = int(time.time() // 60)
+    mids = sorted({p["mid"] for p in await db.live_presence.find({"seen": {"$gt": ms() - 60_000}}, {"_id": 0, "mid": 1}).to_list(1000)})
+    if not mids:
         return
     from livekit import api as lkapi
     total = 0
     try:
         async with lkapi.LiveKitAPI(LK_URL, LK_KEY, LK_SECRET) as lk:
-            for r in active:
-                res = await lk.room.list_participants(lkapi.ListParticipantsRequest(room=r.m.get("room_name") or f"match-{r.mid}"))
+            for mid in mids:
+                m = await db.matches.find_one({"id": mid}, {"_id": 0, "room_name": 1}) or {}
+                res = await lk.room.list_participants(lkapi.ListParticipantsRequest(room=m.get("room_name") or f"match-{mid}"))
                 total += len(res.participants)
     except Exception:
         return
     if total:
-        await db.lk_usage.update_one({"id": month_key()}, {"$inc": {"minutes": total}}, upsert=True)
+        # عملية واحدة فقط تحتسب كل دقيقة
+        await db.lk_usage.update_one({"id": month_key(), "last_min": {"$ne": minute}}, {"$inc": {"minutes": total}, "$set": {"last_min": minute}}, upsert=True)
 
 
 # ---------- REST ----------
@@ -654,7 +918,8 @@ async def live_token(mid: str, user: dict = Depends(require("school", *STAFF_ROL
     room = ROOMS.get(mid)
     if (await video_for(mid, room.live if room else m.get("live")))["mode"] == "meet":
         return {"enabled": False, "meet": True}
-    identity = f"school-{side}" if side != "judge" else f"judge-{user['id']}"
+    # هوية فريدة لكل جهاز: دخول جهازين بالحساب نفسه لا يطرد أحدهما الآخر من الفيديو
+    identity = f"school-{side}-{secrets.token_hex(3)}" if side != "judge" else f"judge-{user['id']}-{secrets.token_hex(3)}"
     return lk_token(m.get("room_name") or f"match-{mid}", identity, user["full_name"], True)
 
 
@@ -699,4 +964,4 @@ async def match_log(mid: str, user: dict = Depends(staff_dep)):
 
 
 def any_live_room() -> bool:
-    return any(r.live["phase"] == "running" for r in ROOMS.values())
+    return any(r.live["phase"] == "running" for r in ROOMS.values())  # ويُكمَّل بفحص status == live في قاعدة البيانات

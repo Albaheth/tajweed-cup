@@ -1,10 +1,38 @@
 import { useEffect, useState } from "react";
 import { RichText } from "@/components/RichText";
-import { TYPE_LABEL, initial } from "@/lib/fmt";
-import { useCountdown, fmtClock, STATUS_LABEL, VERDICT_LABEL } from "@/lib/live";
+import { TYPE_LABEL, initial, shortName } from "@/lib/fmt";
+import { useCountdown, fmtClock, STATUS_LABEL, VERDICT_LABEL, MODE_LABEL } from "@/lib/live";
 import { AnswerText } from "@/components/live/AnswerWidget";
 import { QualityChip, G, GOLD } from "@/components/live/LiveBits";
 import { Icon } from "@/components/Icon";
+
+const nameOf = (st, side) => shortName(st.match[`school_${side}`]?.name);
+// لمن السؤال: «لمدرسة كذا» بالدور، أو «الأسبق بالضغط»، أو «للمدرستين معاً»
+export const whoLabel = (st, mode, owner) => (mode === "turn" ? `دور ${nameOf(st, owner)}` : mode === "buzz" ? (owner ? `الأسبق: ${nameOf(st, owner)}` : "الأسبق بالضغط") : "للمدرستين معاً");
+
+const LK = { connected: ["الفيديو متصل", "chip-mint"], connecting: ["يتصل الفيديو…", "chip-gold"], reconnecting: ["يعيد الفيديو الاتصال…", "chip-gold"],
+  disconnected: ["انقطع الفيديو", "chip-red"], failed: ["تعذّر الفيديو", "chip-red"], meet: ["جوجل ميت", "chip-gray"] };
+
+// حالة فيديو المدرسة كما يبلّغ بها جهازها: هل اتصل؟ وكم طرفاً يرى؟
+export function MediaChip({ st, side }) {
+  const m = st.media?.[side] || {};
+  if (!st.online[side]) return null;
+  const [label, cls] = LK[m.lk] || ["لم يبدأ الفيديو بعد", "chip-gray"];
+  return <span className={`chip ${cls}`} data-testid={`media-${side}`} title="يرى: عدد الأطراف الذين يصله فيديوهم">{label}{m.lk === "connected" ? ` · يرى ${m.peers ?? 0}` : ""}</span>;
+}
+
+// إحياء اتصال مدرسة من لوحة المحكّم
+export function ReviveButtons({ st, side, send }) {
+  const name = nameOf(st, side);
+  return (
+    <span className="flex gap-1.5">
+      <button type="button" className="chip chip-gray border-0 cursor-pointer" title="يعيد جهاز المدرسة الاتصال بالغرفة والفيديو دون تحديث الصفحة"
+        onClick={() => send({ t: "revive", side, kind: "soft" })} data-testid={`revive-${side}`}>إحياء اتصالها</button>
+      <button type="button" className="chip chip-gray border-0 cursor-pointer" title="يحدّث صفحة المدرسة كاملة، وتبقى إجاباتها ونقاطها محفوظة"
+        onClick={() => window.confirm(`تحديث صفحة ${name} الآن؟ النقاط والإجابات محفوظة.`) && send({ t: "revive", side, kind: "reload" })} data-testid={`reload-${side}`}>تحديث صفحتها</button>
+    </span>
+  );
+}
 
 const AUTO = { correct: "التصحيح الآلي: صحيحة", wrong: "التصحيح الآلي: خاطئة" };
 
@@ -17,7 +45,7 @@ export function Queue({ st }) {
         return (
           <div key={q.id} className={`flex items-center gap-2.5 px-2.5 py-2 rounded-[14px] ${s === "now" ? "bg-[#F2FAF6]" : ""}`}>
             <span className="w-[30px] h-[30px] rounded-[10px] grid place-items-center text-[13px] font-extrabold shrink-0" style={s === "done" ? { background: G, color: "#fff" } : s === "now" ? { background: GOLD } : { background: "#F1F4F2" }}>{i + 1}</span>
-            <span className="flex-1 min-w-0"><RichText text={q.text} className="block text-sm font-semibold truncate" /><span className="text-xs text-[#5B6660]">{TYPE_LABEL[q.type]}{q.tiebreak ? " · ترجيحي" : ""}{s === "now" ? " · الحالي" : i === st.idx + 1 ? " · التالي" : ""}</span></span>
+            <span className="flex-1 min-w-0"><RichText text={q.text} className="block text-sm font-semibold truncate" /><span className="text-xs text-[#5B6660]">{TYPE_LABEL[q.type]}{q.tiebreak ? " · ترجيحي" : ""} · <b className="text-[#8A6216]">{whoLabel(st, q.mode, q.owner)}</b>{s === "now" ? " · الحالي" : i === st.idx + 1 ? " · التالي" : ""}</span></span>
           </div>
         );
       })}
@@ -54,6 +82,7 @@ export function CurrentCard({ st, send }) {
           <span className="text-white text-[13px] font-bold px-3 py-1 rounded-full" style={{ background: G }}>السؤال {st.idx + 1} · معروض الآن</span>
           <span className="bg-[#FBF1DA] text-[#6B5320] text-[13px] font-bold px-3 py-1 rounded-full">{TYPE_LABEL[q.type]}</span>
           <span className="bg-[#F1F4F2] text-[13px] font-semibold px-3 py-1 rounded-full">{q.points} نقطة</span>
+          <span className="chip chip-mint" data-testid="current-mode">{whoLabel(st, st.qmode, st.owner)}</span>
           {st.locked && <span className="chip chip-red">الإجابات مغلقة</span>}
         </div>
         <span className="text-[30px] font-extrabold text-[#0B5E45]" data-testid="judge-timer">{fmtClock(left)}</span>
@@ -68,7 +97,13 @@ export function CurrentCard({ st, send }) {
         {ctl("+30 ثانية", { t: "add_time", sec: 30 }, "add-time-button")}
         {ctl("قفل الإجابات", { t: "lock" }, "lock-answers-button")}
         {ctl("إظهار الإجابة للطلاب", { t: "reveal" }, "reveal-answer-button")}
+        {st.qmode === "buzz" && !st.owner && !st.results?.skipped && (
+          <button type="button" className="font-bold text-sm bg-[#FDECEC] text-[#B42318] border-0 rounded-xl px-4 py-2.5 cursor-pointer" onClick={() => window.confirm("إغلاق السؤال دون نقاط لأحد؟") && send({ t: "skip" })} data-testid="skip-question-button">لم يضغط أحد · إغلاق السؤال</button>
+        )}
       </div>
+      {st.qmode === "buzz" && <div className={`mt-3 rounded-xl px-3.5 py-2.5 text-sm font-bold ${st.owner ? "bg-[#E3F4EC] text-[#0B5E45]" : "bg-[#FBF1DA] text-[#6B5320]"}`} data-testid="buzz-state">
+        {st.results?.skipped ? "أُغلق السؤال دون إجابة" : st.owner ? `ضغطت ${nameOf(st, st.owner)} أولاً، والإجابة لها وحدها` : "بانتظار أول مدرسة تضغط «نطلب الإجابة»"}
+      </div>}
     </div>
   );
 }
@@ -79,13 +114,21 @@ export function NextPreview({ st, send }) {
   useEffect(() => { if (next) setF({ text: next.text, points: next.points || 1, time: next.time || 60 }); }, [next?.id, next?.text, next?.points, next?.time]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!next) return <div className="card rounded-[28px] p-6 text-[#5B6660]" data-testid="no-next-question">لا يوجد سؤال تالٍ · {st.score.a === st.score.b ? "استدعِ سؤالاً ترجيحياً" : "يمكنك إنهاء المباراة"}</div>;
   const save = () => send({ t: "edit", qid: next.id, ...f });
-  const cur = st.idx >= 0 ? st.results : null;
-  const ready = !cur || (cur.a && cur.b);
+  const ready = st.idx < 0 || !!st.queue[st.idx]?.done;
+  const setMode = (mode) => send({ t: "edit", qid: next.id, mode });
   return (
     <div className="bg-white rounded-[28px] px-6 py-[22px] shadow-[0_12px_32px_rgba(16,40,30,0.07)]" data-testid="next-preview">
       <div className="flex justify-between items-center">
         <div className="flex gap-2 items-center"><span className="font-bold text-[17px]">السؤال التالي · معاينة قبل العرض</span><span className="bg-[#F1F4F2] text-xs font-semibold px-3 py-1 rounded-full">مخفي عن الطلاب</span></div>
         <span className="bg-[#FBF1DA] text-[#6B5320] text-[13px] font-bold px-3 py-1 rounded-full">{TYPE_LABEL[next.type]}{next.tiebreak ? " · ترجيحي" : ""}</span>
+      </div>
+      <div className="flex items-center gap-2 mt-3 flex-wrap" data-testid="mode-picker">
+        <span className="text-sm font-semibold">طريقة السؤال:</span>
+        {["turn", "buzz", "both"].map((m) => (
+          <button key={m} type="button" className={`chip border-0 cursor-pointer ${next.mode === m ? "chip-mint ring-2 ring-[#16A37A]" : "chip-gray"}`} onClick={() => setMode(m)} data-testid={`mode-${m}`}>
+            {m === "turn" ? `بالدور (دور ${nameOf(st, next.owner || st.starter || "a")})` : MODE_LABEL[m]}
+          </button>
+        ))}
       </div>
       <label className="label mt-3">نص السؤال (قابل للتعديل)<textarea rows={2} className="field resize-none leading-relaxed" value={f.text} onChange={(e) => setF({ ...f, text: e.target.value })} data-testid="next-text-input" /></label>
       <div className="text-[13px] text-[#5B6660] mt-2">كما سيظهر للطلاب:</div>
@@ -101,7 +144,7 @@ export function NextPreview({ st, send }) {
         <label className="label">الزمن (ثانية)<input type="number" className="field w-[100px]" value={f.time} onChange={(e) => setF({ ...f, time: Number(e.target.value) })} data-testid="next-time-input" /></label>
         <span className="flex-1" />
         <button type="button" className="btn btn-white border-[1.5px] border-[#0B5E45] text-[#0B5E45]" onClick={save} data-testid="save-edit-button">حفظ التعديل</button>
-        <button type="button" className="btn btn-primary" disabled={!ready} title={ready ? "" : "اعتمد إجابتي الفريقين أولاً"} onClick={() => { save(); send({ t: "show" }); }} data-testid="show-question-button">عرض على الطلاب</button>
+        <button type="button" className="btn btn-primary" disabled={!ready} title={ready ? "" : "اعتمد إجابة السؤال الحالي أولاً"} onClick={() => { save(); send({ t: "show" }); }} data-testid="show-question-button">عرض على الطلاب</button>
       </div>
     </div>
   );
@@ -114,14 +157,20 @@ export function TeamAnswer({ st, side, send }) {
   const status = st.status?.[side] || "waiting";
   const q = st.full_question;
   const typing = status === "typing";
+  const notMine = q && st.qmode !== "both" && st.owner !== side;
+  const waitingBuzz = notMine && st.qmode === "buzz" && !st.owner && !st.results?.skipped;
   return (
-    <div className="bg-white rounded-[26px] px-5 py-[18px]" style={{ boxShadow: typing ? "0 0 0 2px #F0CF7A, 0 16px 34px rgba(201,150,46,0.18)" : "0 12px 32px rgba(16,40,30,0.07)" }} data-testid={`team-answer-${side}`}>
+    <div className={`bg-white rounded-[26px] px-5 py-[18px] ${notMine && !waitingBuzz ? "opacity-60" : ""}`} style={{ boxShadow: typing ? "0 0 0 2px #F0CF7A, 0 16px 34px rgba(201,150,46,0.18)" : "0 12px 32px rgba(16,40,30,0.07)" }} data-testid={`team-answer-${side}`}>
       <div className="flex justify-between items-center gap-2">
         <span className="flex items-center gap-2.5"><span className="w-9 h-9 rounded-xl grid place-items-center font-extrabold" style={{ background: side === "a" ? G : GOLD, color: side === "a" ? "#fff" : "#101412" }}>{initial(s?.name)}</span><span className="font-bold">{s?.name}</span></span>
         <span className="flex gap-1.5 items-center">
           {!st.online[side] && <span className="chip chip-red" data-testid={`offline-${side}`}>منقطع</span>}
-          <span className={`chip ${status === "submitted" ? "chip-mint" : "chip-gold"}`} data-testid={`judge-status-${side}`}>{q ? STATUS_LABEL[status] : "—"}</span>
+          <span className={`chip ${status === "submitted" ? "chip-mint" : "chip-gold"}`} data-testid={`judge-status-${side}`}>{!q ? "—" : waitingBuzz ? "لم تضغط" : notMine ? "ليس دورها" : STATUS_LABEL[status]}</span>
         </span>
+      </div>
+      <div className="flex justify-between items-center mt-2 gap-2 flex-wrap">
+        <MediaChip st={st} side={side} />
+        <ReviveButtons st={st} side={side} send={send} />
       </div>
       <div className="flex justify-between items-center mt-2 gap-2">
         <QualityChip rtt={st.online[side] ? st.quality?.[side] : null} testId={`quality-${side}`} />
@@ -130,13 +179,13 @@ export function TeamAnswer({ st, side, send }) {
         </button>
       </div>
       <div className="bg-[#F7F9F8] rounded-2xl px-3.5 py-3 mt-3 text-[15px] leading-8 min-h-[104px]" data-testid={`answer-text-${side}`}>
-        {q ? <AnswerText q={q} value={a.value} /> : <span className="text-[#8A938E]">بانتظار السؤال</span>}
+        {notMine ? <span className="text-[#8A938E]">{waitingBuzz ? "لم تضغط «نطلب الإجابة» بعد" : "السؤال للمدرسة الأخرى"}</span> : q ? <AnswerText q={q} value={a.value} /> : <span className="text-[#8A938E]">بانتظار السؤال</span>}
         {typing && <span className="inline-block w-0.5 h-5 bg-[#0B5E45] mr-0.5 align-middle animate-pulse" />}
       </div>
       {q && a.auto && !r && <div className="text-xs font-bold text-[#0B5E45] mt-2" data-testid={`auto-${side}`}>{AUTO[a.auto]} · بانتظار الاعتماد</div>}
       {r ? (
         <div className="mt-3 rounded-xl bg-[#E3F4EC] text-[#0B5E45] font-bold text-sm px-3 py-2.5" data-testid={`verdict-${side}`}>{VERDICT_LABEL[r.verdict]} · +{r.points} · اعتمدها {r.by_name}</div>
-      ) : q && (
+      ) : q && !notMine && !st.results?.skipped && (
         <div className="flex gap-2 mt-3">
           <button type="button" className="flex-1 font-extrabold text-sm text-white border-0 rounded-xl py-2.5 cursor-pointer" style={{ background: G }} onClick={() => send({ t: "verdict", side, verdict: "correct" })} data-testid={`verdict-correct-${side}`}>صحيحة</button>
           <button type="button" className="flex-1 font-semibold text-sm bg-[#F1F4F2] border-0 rounded-xl py-2.5 cursor-pointer" onClick={() => send({ t: "verdict", side, verdict: "half" })} data-testid={`verdict-half-${side}`}>نصف الدرجة</button>

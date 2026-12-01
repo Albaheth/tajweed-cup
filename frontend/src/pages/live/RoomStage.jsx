@@ -1,14 +1,16 @@
 import { RichText } from "@/components/RichText";
-import { TYPE_LABEL, initial } from "@/lib/fmt";
+import { TYPE_LABEL, initial, shortName } from "@/lib/fmt";
 import { useCountdown, STATUS_LABEL, VERDICT_LABEL } from "@/lib/live";
-import { VideoTile, MediaToggles, MicEnforcer, MeetPanel, isMeet } from "@/components/live/LiveVideo";
+import { VideoTile, MediaToggles, MicEnforcer, MeetPanel, VideoStatus, isMeet } from "@/components/live/LiveVideo";
 import { AnswerWidget, AnswerText } from "@/components/live/AnswerWidget";
-import { TopBar, TimerRing, Celebration, PauseBanner, G, GOLD } from "@/components/live/LiveBits";
+import { TopBar, TimerRing, Celebration, PauseBanner, ReconnectButton, G, GOLD } from "@/components/live/LiveBits";
 
 const pts = (p) => (p === 1 ? "نقطة واحدة" : p === 2 ? "نقطتان" : `${p} نقاط`);
 
 function chipFor(st, side) {
   const r = st.results?.[side];
+  if (st.qmode === "buzz" && !st.owner) return st.results?.skipped ? ["أُغلق السؤال", "#F1F4F2", "#2B332F"] : ["بانتظار الضغط", "#FBF1DA", "#6B5320"];
+  if (st.qmode && st.qmode !== "both" && st.owner !== side) return [st.qmode === "buzz" ? "سبقتها الأخرى" : "ليس دورها", "#F1F4F2", "#8A938E"];
   if (r) return r.points ? [`${VERDICT_LABEL[r.verdict]} +${r.points}`, "#E3F4EC", "#0B5E45"] : ["لعل الخير في القادم", "#F1F4F2", "#2B332F"];
   const s = st.status?.[side] || "waiting";
   if (s === "submitted") return ["تم الاختيار", "#E3F4EC", "#0B5E45"];
@@ -34,7 +36,7 @@ function TeamCol({ st, side, self }) {
             {!st.online[side] && <span className="chip chip-gray">غير متصل</span>}
           </div>
         ) : (
-        <VideoTile match={(id) => id === `school-${side}`} offline={!st.online[side]} testId={`video-${side}`}>
+        <VideoTile match={(id, s) => s === side} offline={!st.online[side]} testId={`video-${side}`}>
           {self && <MediaToggles muted={st.muted[side]} />}
           {!self && st.muted[side] && <span className="absolute top-3.5 right-3.5 text-xs text-white bg-[#E5484D] px-2.5 py-1 rounded-full">مكتوم</span>}
           <div className="absolute bottom-3 inset-x-3 p-2.5 bg-white/95 rounded-[18px] flex items-center gap-2.5">
@@ -52,7 +54,43 @@ function TeamCol({ st, side, self }) {
   );
 }
 
-function QuestionCard({ st, role, value, onChange, onSubmit }) {
+const nm = (st, side) => shortName(st.match[`school_${side}`]?.name);
+
+// من يجيب عن السؤال الحالي: شريط واضح فوق السؤال
+function WhoBar({ st, role }) {
+  const mode = st.qmode;
+  if (!mode || mode === "both") return null;
+  const mine = st.owner && st.owner === role;
+  let text;
+  if (mode === "turn") text = mine ? "دوركم: أجيبوا عن هذا السؤال" : `دور ${nm(st, st.owner)} في هذا السؤال · تابعوه معهم`;
+  else if (st.results?.skipped) text = "أُغلق السؤال: لم تضغط أي مدرسة";
+  else if (!st.owner) text = "الأسبق بالضغط: من يضغط «نطلب الإجابة» أولاً يجيب وحده";
+  else text = mine ? "ضغطتم أولاً: الإجابة لكم" : `ضغطت ${nm(st, st.owner)} أولاً، والإجابة لها`;
+  const hot = mine || (mode === "buzz" && !st.owner && !st.results?.skipped && (role === "a" || role === "b"));
+  return (
+    <div className="rounded-2xl px-4 py-2.5 mb-4 text-lg font-extrabold text-center" style={hot ? { background: G, color: "#fff" } : { background: "#FBF1DA", color: "#6B5320" }} data-testid="who-bar">{text}</div>
+  );
+}
+
+// للمدرسة التي ليس دورها ولشاشة العرض: إجابة صاحب الدور بعد تأكيدها، ثم حكم اللجنة
+function OwnerAnswer({ st, q }) {
+  const o = st.owner;
+  const r = st.results?.[o];
+  return (
+    <div className="flex flex-col gap-3" data-testid="owner-answer">
+      <div className="flex items-center justify-between gap-3 rounded-2xl px-4 py-2.5 bg-[#F7F9F8]">
+        <span className="font-bold">إجابة {nm(st, o)}</span>
+        {r ? <span className="chip chip-mint text-sm" data-testid="owner-verdict" style={r.points ? {} : { background: "#F1F4F2", color: "#2B332F" }}>حكم اللجنة: {VERDICT_LABEL[r.verdict]}{r.points ? ` +${r.points}` : ""}</span>
+          : <span className="chip chip-gold text-sm">{st.owner_submitted ? "بانتظار حكم اللجنة" : `بانتظار إجابة ${nm(st, o)}…`}</span>}
+      </div>
+      {q.type === "oral" ? <div className="rounded-[20px] bg-[#FBF1DA] px-5 py-5 text-center text-lg font-bold">أداء شفهي لـ{nm(st, o)} · تستمع اللجنة وتقيّم</div>
+        : st.owner_submitted ? <AnswerWidget q={{ ...q, answer: st.revealed ? q.answer : undefined }} value={st.owner_answer} onChange={() => {}} disabled mineLabel={`اختيار ${nm(st, o)}`} />
+        : <AnswerWidget q={{ ...q, answer: undefined }} value={undefined} onChange={() => {}} disabled />}
+    </div>
+  );
+}
+
+function QuestionCard({ st, role, value, onChange, onSubmit, send }) {
   const left = useCountdown(st);
   const q = st.question;
   if (!q) return (
@@ -62,7 +100,10 @@ function QuestionCard({ st, role, value, onChange, onSubmit }) {
     </div>
   );
   const isTeam = role === "a" || role === "b";
-  const disabled = !isTeam || st.locked || st.phase !== "running";
+  const myTurn = !st.qmode || st.qmode === "both" || st.owner === role;
+  const canBuzz = isTeam && st.qmode === "buzz" && !st.owner && !st.results?.skipped && !st.locked;
+  const final = st.qmode && st.qmode !== "both" && st.status?.[role] === "submitted";  // بالدور أو الأسبق: لا تعديل بعد التأكيد
+  const disabled = !isTeam || !myTurn || final || st.locked || st.phase !== "running";
   const other = isTeam ? st.other : undefined;
   return (
     <div className="w-full bg-white rounded-[32px] shadow-[0_30px_70px_rgba(16,40,30,0.12)] px-8 py-7" data-testid="question-card">
@@ -73,8 +114,15 @@ function QuestionCard({ st, role, value, onChange, onSubmit }) {
         </div>
         <TimerRing left={left} total={q.time} />
       </div>
-      <RichText as="div" text={q.text} className="text-[32px] font-bold leading-[1.55] mt-[18px] mb-6" data-testid="question-text" />
-      {role === "display" ? (
+      <RichText as="div" text={q.text} className="text-[32px] font-bold leading-[1.55] mt-[18px] mb-4" data-testid="question-text" />
+      <WhoBar st={st} role={role} />
+      {canBuzz && (
+        <button type="button" className="w-full mb-5 text-white text-[26px] font-extrabold rounded-[22px] py-5 border-0 cursor-pointer shadow-[0_18px_40px_rgba(201,150,46,0.45)] animate-pulse"
+          style={{ background: "linear-gradient(135deg, #C9962E, #F0CF7A)", color: "#101412" }} onClick={() => send?.({ t: "buzz" })} data-testid="buzz-button">نطلب الإجابة</button>
+      )}
+      {st.qmode && st.qmode !== "both" && st.owner && st.owner !== role ? (
+        <OwnerAnswer st={st} q={q} />
+      ) : role === "display" ? (
         st.revealed && st.answers ? (
           <div className="grid grid-cols-2 gap-3">
             {["a", "b"].map((s) => <div key={s} className="bg-[#F7F9F8] rounded-2xl p-3 text-lg"><b>{st.match[`school_${s}`]?.name}:</b> <AnswerText q={q} value={st.answers[s]} /></div>)}
@@ -83,9 +131,9 @@ function QuestionCard({ st, role, value, onChange, onSubmit }) {
       ) : (
         <AnswerWidget q={q} value={value} onChange={onChange} disabled={disabled} other={other} />
       )}
-      {isTeam && !st.revealed && q.type !== "oral" && (
+      {isTeam && myTurn && !st.revealed && q.type !== "oral" && (
         <div className="flex items-center justify-between mt-[22px]">
-          <span className="text-[15px] text-[#5B6660]">{st.locked ? "أُغلقت الإجابات" : st.status?.[role] === "submitted" ? "أُرسلت إجابتكم · يمكنكم تعديلها حتى انتهاء الوقت" : "يمكنكم تغيير الاختيار حتى انتهاء الوقت"}</span>
+          <span className="text-[15px] text-[#5B6660]">{st.locked ? "أُغلقت الإجابات" : final ? "أُرسلت إجابتكم وهي نهائية · تراها المدرسة الأخرى · بانتظار حكم اللجنة" : st.status?.[role] === "submitted" ? "أُرسلت إجابتكم · يمكنكم تعديلها حتى انتهاء الوقت" : st.qmode && st.qmode !== "both" ? "اختاروا ثم اضغطوا «تأكيد الإجابة» · بعد التأكيد لا تُعدَّل" : "يمكنكم تغيير الاختيار حتى انتهاء الوقت"}</span>
           <button type="button" className="btn btn-primary text-lg px-10 py-3.5" disabled={disabled} onClick={onSubmit} data-testid="submit-answer-button">تأكيد الإجابة</button>
         </div>
       )}
@@ -94,14 +142,14 @@ function QuestionCard({ st, role, value, onChange, onSubmit }) {
   );
 }
 
-export function RoomStage({ st, role, value, onChange, onSubmit }) {
+export function RoomStage({ st, role, value, onChange, onSubmit, send, reconnect }) {
   const you = role === "a" || role === "b" ? st.match[`school_${role}`]?.name : null;
   return (
     <div dir="rtl" className="min-h-screen min-w-[1280px] relative overflow-hidden bg-[#F4F7F5]" data-testid="room-stage">
       <div aria-hidden="true" className="absolute -top-[260px] left-[360px] w-[720px] h-[720px] rounded-full" style={{ background: "radial-gradient(circle, rgba(22,163,122,0.18), rgba(22,163,122,0) 70%)" }} />
       <div aria-hidden="true" className="absolute -bottom-[260px] right-[300px] w-[640px] h-[640px] rounded-full" style={{ background: "radial-gradient(circle, rgba(240,207,122,0.3), rgba(240,207,122,0) 70%)" }} />
       {(role === "a" || role === "b") && <MicEnforcer muted={st.muted[role]} />}
-      <TopBar st={st} you={you} />
+      <TopBar st={st} you={you} extra={<>{!isMeet(st) && st.lk && <VideoStatus />}{reconnect && <ReconnectButton reconnect={reconnect} />}</>} />
       <PauseBanner st={st} />
       <div className="relative flex gap-6 px-6 pt-[22px] pb-8">
         <TeamCol st={st} side="a" self={role === "a"} />
@@ -117,7 +165,7 @@ export function RoomStage({ st, role, value, onChange, onSubmit }) {
             </VideoTile>
           </div>
           )}
-          <QuestionCard st={st} role={role} value={value} onChange={onChange} onSubmit={onSubmit} />
+          <QuestionCard st={st} role={role} value={value} onChange={onChange} onSubmit={onSubmit} send={send} />
           <div className="flex gap-2" data-testid="question-dots">
             {(st.dots || []).map((d, i) => (
               <span key={i} className="w-[34px] h-[34px] rounded-[11px] inline-flex items-center justify-center text-sm font-bold"
