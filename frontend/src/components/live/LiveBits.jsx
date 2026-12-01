@@ -22,7 +22,7 @@ export function TimerRing({ left, total, size = 76 }) {
   );
 }
 
-export function TopBar({ st, you }) {
+export function TopBar({ st, you, extra }) {
   const a = st.match.school_a, b = st.match.school_b;
   const cel = st.celebrate;
   const box = (gold) => ({ width: 46, height: 46, borderRadius: 14, display: "grid", placeItems: "center", fontSize: 26, fontWeight: 800, background: gold ? GOLD : "rgba(255,255,255,0.14)", color: gold ? "#101412" : "#fff" });
@@ -40,6 +40,7 @@ export function TopBar({ st, you }) {
         <span className="font-bold text-[17px]">{shortName(b?.name)}</span>
       </div>
       <div className="flex items-center gap-2.5">
+        {extra}
         {you && <span className="text-sm text-[#5B6660]">أنتم: <b className="text-[#101412]">{you}</b></span>}
         <span className="flex items-center gap-2 bg-[#FDECEC] text-[#B42318] rounded-full px-3.5 py-1.5 text-[13px] font-bold"><span className="w-2 h-2 rounded-full bg-[#E5484D] animate-pulse" />مباشر</span>
       </div>
@@ -107,7 +108,64 @@ export function PauseBanner({ st }) {
   return <div className="mx-6 mt-3 rounded-2xl bg-[#FBF1DA] text-[#6B5320] font-bold px-5 py-3 text-center" data-testid="pause-banner">المؤقت متوقف · {st.pause_reason}</div>;
 }
 
-export function ConnBadge({ conn }) {
+export function ConnBadge({ conn, reconnect }) {
   if (conn === "open") return null;
-  return <div className="fixed bottom-4 left-4 z-50 rounded-2xl bg-[#101412] text-white px-4 py-2.5 text-sm font-bold" data-testid="reconnecting-badge">انقطع الاتصال بالخادم… جارٍ إعادة الاتصال</div>;
+  return (
+    <div className="fixed bottom-4 left-4 z-50 rounded-2xl bg-[#101412] text-white pl-2 pr-4 py-2 text-sm font-bold flex items-center gap-3" data-testid="reconnecting-badge">
+      {conn === "connecting" ? "جارٍ الاتصال بالغرفة…" : "انقطع الاتصال بالغرفة… جارٍ إعادة الاتصال"}
+      {reconnect && <button type="button" className="btn btn-gold text-xs py-1.5 px-3" onClick={reconnect} data-testid="reconnect-now-button">أعد الاتصال الآن</button>}
+    </div>
+  );
+}
+
+// زر واحد يعيد الاتصال بالغرفة والفيديو معاً، دون تحديث الصفحة ودون فقد أي إجابة
+export function ReconnectButton({ reconnect, className = "" }) {
+  return (
+    <button type="button" className={`btn btn-white text-sm py-2 px-3.5 ${className}`} onClick={() => { reconnect(); }} title="إعادة الاتصال بالغرفة والفيديو" data-testid="reconnect-button">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7" /><path d="M20 4v7h-7" /></svg>
+      إعادة الاتصال
+    </button>
+  );
+}
+
+// عرض القرعة: تتناوب المدرستان ثم تستقر على من تبدأ
+export function DrawOverlay({ st }) {
+  const [show, setShow] = useState(null);
+  const [hi, setHi] = useState(0);
+  const seen = useRef(null);
+  const d = st?.draw;
+  useEffect(() => {
+    if (!d || d.at === seen.current) return undefined;
+    seen.current = d.at;
+    if (st.now - d.at > 15000) return undefined;
+    setShow({ ...d, done: false });
+    let i = 0, delay = 90, t;
+    const step = () => {
+      i += 1; setHi(i % 2);
+      delay *= 1.13;
+      if (delay < 420) t = setTimeout(step, delay);
+      else { setHi(d.side === "a" ? 0 : 1); setShow({ ...d, done: true }); t = setTimeout(() => setShow(null), 5000); }
+    };
+    t = setTimeout(step, delay);
+    return () => clearTimeout(t);
+  }, [d?.at]); // eslint-disable-line react-hooks/exhaustive-deps
+  const names = [st?.match?.school_a?.name, st?.match?.school_b?.name];
+  return (
+    <AnimatePresence>
+      {show && (
+        <motion.div className="fixed inset-0 z-50 grid place-items-center bg-[#03170F]/55" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} data-testid="draw-overlay">
+          <motion.div initial={{ scale: 0.85 }} animate={{ scale: 1 }} className="bg-white rounded-[32px] px-12 py-9 text-center shadow-[0_30px_80px_rgba(0,0,0,0.35)] min-w-[620px]">
+            <div className="text-[#8A6216] font-bold text-lg">القرعة · من يبدأ؟</div>
+            <div className="flex gap-4 mt-5">
+              {names.map((n, i) => (
+                <div key={i} className="flex-1 rounded-[22px] px-5 py-6 text-2xl font-extrabold transition-all duration-100"
+                  style={hi === i ? { background: GOLD, color: "#101412", transform: "scale(1.05)", boxShadow: "0 18px 40px rgba(201,150,46,0.45)" } : { background: "#F1F4F2", color: "#5B6660" }}>{n}</div>
+              ))}
+            </div>
+            <div className="h-12 mt-5 text-[28px] font-extrabold" style={{ color: "#0B5E45" }}>{show.done ? `تبدأ ${names[show.side === "a" ? 0 : 1]} · بالتوفيق للجميع` : ""}</div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
 }

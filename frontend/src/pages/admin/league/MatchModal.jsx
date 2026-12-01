@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { api, errMsg } from "@/lib/api";
-import { localParts, TYPE_LABEL, sideName } from "@/lib/fmt";
+import { localParts, TYPE_LABEL, sideName, fmtDateTime } from "@/lib/fmt";
 import { Modal } from "@/components/Modal";
 import { RichText } from "@/components/RichText";
 import { Icon } from "@/components/Icon";
@@ -53,6 +53,52 @@ function MatchVideo({ value, onChange }) {
         <input className="field" dir="ltr" placeholder="https://meet.google.com/abc-defg-hij" value={value.url} onChange={(e) => onChange({ ...value, url: e.target.value })} data-testid="match-meet-url" />
       </label>
       <div className="text-xs text-[#5B6660]">رابط واحد يدخله الجميع: المدرستان والمحكّم. يظهر فقط لمن في غرفة المباراة، ولا يظهر في الصفحات العامة.</div>
+    </div>
+  );
+}
+
+// إعادة مباراة منتهية في موعد جديد: النتيجة السابقة تُحفظ في السجل، والمعتمد نتيجة المباراة المعادة
+function ReplayMatch({ match, onDone }) {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState({ ...localParts(new Date(Date.now() + 86400000).toISOString()), reason: "", new_questions: true });
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    if (!window.confirm("إعادة هذه المباراة؟ تُلغى نتيجتها من الترتيب حتى تُلعب من جديد، وتبقى محفوظة في سجل الإعادات.")) return;
+    setBusy(true);
+    try {
+      const r = await api.post(`/matches/${match.id}/replay`, f);
+      const q = r.data.questions;
+      toast.success(q ? `جُدولت الإعادة · أُسند ${q.added} سؤالاً جديداً${q.missing ? `، وينقص ${q.missing}` : ""}` : "جُدولت الإعادة بالأسئلة نفسها");
+      qc.invalidateQueries();
+      onDone();
+    } catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
+  };
+  const past = match.replays || [];
+  return (
+    <div className="flex flex-col gap-3 rounded-2xl px-4 py-3.5" style={{ background: "#FBF1DA" }} data-testid="replay-section">
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-sm"><b className="text-[#8A6216]">إعادة المباراة</b> عند اعتراض على المادة العلمية أو خلل أثّر في النتيجة. تُعتمد نتيجة آخر مباراة تُلعب.</span>
+        {!open && <button type="button" className="btn btn-gold text-sm shrink-0" onClick={() => setOpen(true)} data-testid="replay-open-button">إعادة المباراة</button>}
+      </div>
+      {open && (
+        <div className="grid grid-cols-2 gap-3">
+          <label className="label">تاريخ الإعادة<input type="date" className="field" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} data-testid="replay-date" /></label>
+          <label className="label">وقت الإعادة (مسقط)<input type="time" className="field" value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })} data-testid="replay-time" /></label>
+          <label className="label col-span-2">سبب الإعادة (يُسجَّل)<input className="field" value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} placeholder="مثال: اعتراض على صحة إجابة السؤال الرابع" data-testid="replay-reason" /></label>
+          <label className="col-span-2 flex items-center gap-2 text-sm font-semibold cursor-pointer"><input type="checkbox" checked={f.new_questions} onChange={(e) => setF({ ...f, new_questions: e.target.checked })} data-testid="replay-new-questions" />أسئلة جديدة لم ترها المدرستان (موصى به)</label>
+          <div className="col-span-2 flex gap-2">
+            <button type="button" className="btn btn-primary" disabled={busy || f.reason.trim().length < 3 || !f.date || !f.time} onClick={go} data-testid="replay-confirm-button">جدولة الإعادة</button>
+            <button type="button" className="btn btn-soft" onClick={() => setOpen(false)}>إلغاء</button>
+          </div>
+        </div>
+      )}
+      {past.length > 0 && (
+        <div className="text-sm flex flex-col gap-1" data-testid="replay-history">
+          <b>نتائج سابقة أُلغيت بالإعادة:</b>
+          {past.map((r, i) => <span key={i}>• {fmtDateTime(r.finished_at || r.scheduled_at)}: {r.score_a} — {r.score_b} · السبب: {r.reason} · {r.replayed_by}</span>)}
+        </div>
+      )}
     </div>
   );
 }
@@ -129,6 +175,10 @@ export function MatchModal({ match, schools, onClose }) {
             </label>
           )}
         </div>
+      )}
+      {match.status === "finished" && <ReplayMatch match={match} onDone={onClose} />}
+      {match.status === "scheduled" && (match.replays || []).length > 0 && (
+        <div className="rounded-2xl px-4 py-3 text-sm bg-[#FBF1DA]" data-testid="replay-note"><b className="text-[#8A6216]">مباراة معادة</b> · السبب: {match.replays[match.replays.length - 1].reason} · النتيجة الملغاة: {match.replays[match.replays.length - 1].score_a} — {match.replays[match.replays.length - 1].score_b}</div>
       )}
       {match.status !== "scheduled" && <Link to={`/admin/matches/${match.id}/log`} className="btn btn-soft self-start no-underline text-sm" data-testid="match-log-link">سجل المباراة</Link>}
       <div className="flex flex-col gap-2 border-t border-[#F0F3F1] pt-4">
