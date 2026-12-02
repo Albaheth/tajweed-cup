@@ -347,6 +347,8 @@ async def reset_school_password(sid: str, body: ResetIn, _: dict = Depends(admin
 
 @api.delete("/schools/{sid}")
 async def deactivate_school(sid: str, _: dict = Depends(admin_dep)):
+    if await db.matches.count_documents({"bracket": {"$exists": True}, "$or": [{"school_a_id": sid}, {"school_b_id": sid}]}):
+        raise HTTPException(400, "المدرسة في شجرة التصفيات: التعطيل يحذف مبارياتها ويكسر المسار. استعمل «إعلان الانسحاب» بدلاً منه")
     res = await db.schools.update_one({"id": sid}, {"$set": {"active": False, "deactivated_at": now_iso()}})
     if not res.matched_count:
         raise HTTPException(404, "المدرسة غير موجودة")

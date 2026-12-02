@@ -176,7 +176,8 @@ export function MatchModal({ match, schools, onClose }) {
           )}
         </div>
       )}
-      {match.status === "finished" && <ReplayMatch match={match} onDone={onClose} />}
+      {match.forfeit && <div className="rounded-2xl px-4 py-3 text-sm bg-[#FBF1DA]" data-testid="forfeit-note"><b className="text-[#8A6216]">فوز بالانسحاب</b> · انسحبت {sideName(match, match.school_a_id === match.forfeit.withdrawn_id ? "a" : "b")} من المسابقة، فاحتُسبت لخصمها {match.forfeit.points} نقطة (مباراة كاملة).</div>}
+      {match.status === "finished" && !match.forfeit && <ReplayMatch match={match} onDone={onClose} />}
       {match.status === "scheduled" && (match.replays || []).length > 0 && (
         <div className="rounded-2xl px-4 py-3 text-sm bg-[#FBF1DA]" data-testid="replay-note"><b className="text-[#8A6216]">مباراة معادة</b> · السبب: {match.replays[match.replays.length - 1].reason} · النتيجة الملغاة: {match.replays[match.replays.length - 1].score_a} — {match.replays[match.replays.length - 1].score_b}</div>
       )}

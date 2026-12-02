@@ -441,6 +441,7 @@ async def advance(m: dict):
         async for nxt in db.matches.find({f"bracket.feed_{side}.no": b["no"], "status": "scheduled"}, NO_ID):
             sid = pick[nxt["bracket"][f"feed_{side}"]["take"]]
             await db.matches.update_one({"id": nxt["id"]}, {"$set": {f"school_{side}_id": sid}})
+    await apply_forfeits()
 
 
 class SwapIn(BaseModel):
@@ -491,6 +492,8 @@ async def replay_match(mid: str, body: ReplayIn, user: dict = Depends(admin_dep)
         raise HTTPException(404, "المباراة غير موجودة")
     if m["status"] != "finished":
         raise HTTPException(400, "الإعادة للمباريات المنتهية فقط")
+    if m.get("forfeit"):
+        raise HTTPException(400, "هذه المباراة فوز بالانسحاب، ولا تُعاد")
     reason = body.reason.strip()
     if len(reason) < 3:
         raise HTTPException(400, "اكتب سبب الإعادة")
@@ -529,3 +532,96 @@ async def replay_match(mid: str, body: ReplayIn, user: dict = Depends(admin_dep)
         from questions import autofill
         added = await autofill(mid, user)
     return {"ok": True, "scheduled_at": when, "questions": added}
+
+
+# ---------- انسحاب مدرسة من المسابقة (قرار 2 ديسمبر 2026) ----------
+# كل مباراة لم تُلعب للمدرسة المنسحبة تُحتسب فوزاً بالانسحاب لخصمها، بنقاط مباراة كاملة (حصته من الأسئلة كلها صحيحة)،
+# وتوضع المنسحبة في المركز الأخير. وفي التصفيات يتقدم الخصم في المسار تلقائياً.
+_FORFEITING = False
+
+
+async def full_points(m: dict) -> float:
+    qs = m.get("questions") or []
+    if qs:
+        pts = [q.get("points") or 1 for q in await db.questions.find({"id": {"$in": qs}}, {"_id": 0, "points": 1}).to_list(200)]
+        total = sum(pts) + (len(qs) - len(pts))
+    else:
+        from questions import mix_for
+        total = sum((await mix_for(m["round"]))[0].values())
+    return round(total / 2 * 2) / 2  # حصة المدرسة الواحدة، مقرّبة لنصف نقطة
+
+
+async def forfeit_match(m: dict, wid: str, reason: str):
+    win_side = "b" if m["school_a_id"] == wid else "a"
+    lose_side = "a" if win_side == "b" else "b"
+    pts = await full_points(m)
+    upd = {"status": "finished", "winner_id": m[f"school_{win_side}_id"], f"score_{win_side}": pts, f"score_{lose_side}": 0,
+           f"correct_{win_side}": 0, f"correct_{lose_side}": 0, "finished_at": now_iso(), "finished_by": "انسحاب",
+           "forfeit": {"withdrawn_id": wid, "reason": reason, "points": pts, "at": now_iso()},
+           "released_questions": m.get("questions") or [], "questions": [], "tiebreak_questions": []}
+    res = await db.matches.update_one({"id": m["id"], "status": "scheduled"}, {"$set": upd, "$unset": {"live": "", "live_hb": ""}})
+    if not res.matched_count:
+        return False
+    await db.live_answers.delete_many({"match_id": m["id"]})
+    from live import ROOMS
+    ROOMS.pop(m["id"], None)
+    await advance({**m, **upd})
+    return True
+
+
+async def apply_forfeits() -> list:
+    """يحتسب الفوز بالانسحاب لكل مباراة قادمة فيها مدرسة منسحبة وعُرف طرفاها. يُستدعى بعد كل نتيجة."""
+    global _FORFEITING
+    if _FORFEITING:
+        return []
+    _FORFEITING = True
+    done = []
+    try:
+        wd = {s["id"]: s for s in await db.schools.find({"withdrawn": {"$exists": True}}, {"_id": 0, "id": 1, "withdrawn": 1}).to_list(100)}
+        if not wd:
+            return done
+        for _ in range(100):
+            ms = await db.matches.find({"status": "scheduled", "$or": [{"school_a_id": {"$in": list(wd)}}, {"school_b_id": {"$in": list(wd)}}]}, NO_ID).to_list(500)
+            ready = [m for m in ms if m.get("school_a_id") and m.get("school_b_id")
+                     and not (m["school_a_id"] in wd and m["school_b_id"] in wd)
+                     and (m.get("live") or {}).get("phase") in (None, "lobby")]
+            if not ready:
+                break
+            for m in ready:
+                wid = m["school_a_id"] if m["school_a_id"] in wd else m["school_b_id"]
+                if await forfeit_match(m, wid, wd[wid]["withdrawn"].get("reason", "")):
+                    done.append(m["id"])
+    finally:
+        _FORFEITING = False
+    return done
+
+
+class WithdrawIn(BaseModel):
+    reason: str
+    confirm: str
+
+
+@router.get("/schools/{sid}/withdraw-preview")
+async def withdraw_preview(sid: str, _: dict = Depends(admin_dep)):
+    ms = await db.matches.find({"status": {"$ne": "finished"}, "$or": [{"school_a_id": sid}, {"school_b_id": sid}]}, NO_ID).to_list(100)
+    pts = [await full_points(m) for m in ms]
+    return {"matches": len(ms), "live": sum(1 for m in ms if m["status"] == "live"), "points": max(pts) if pts else None}
+
+
+@router.post("/schools/{sid}/withdraw")
+async def withdraw_school(sid: str, body: WithdrawIn, user: dict = Depends(admin_dep)):
+    s = await db.schools.find_one({"id": sid}, NO_ID)
+    if not s:
+        raise HTTPException(404, "المدرسة غير موجودة")
+    if s.get("withdrawn"):
+        raise HTTPException(400, "المدرسة منسحبة بالفعل")
+    if body.confirm.strip() != "انسحاب":
+        raise HTTPException(400, "اكتب كلمة «انسحاب» للتأكيد")
+    if len(body.reason.strip()) < 3:
+        raise HTTPException(400, "اكتب سبب الانسحاب")
+    if await db.matches.count_documents({"status": "live", "$or": [{"school_a_id": sid}, {"school_b_id": sid}]}):
+        raise HTTPException(400, "للمدرسة مباراة جارية الآن: أنهِها أولاً")
+    await backup(f"قبل انسحاب {s['name']}")
+    await db.schools.update_one({"id": sid}, {"$set": {"withdrawn": {"at": now_iso(), "by": user["full_name"], "reason": body.reason.strip()}}})
+    done = await apply_forfeits()
+    return {"ok": True, "forfeited": len(done)}
