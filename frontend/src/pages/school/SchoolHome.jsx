@@ -32,22 +32,22 @@ function useCountdown(iso) {
 function NextMatch({ nm, me, qpm }) {
   const { parts, open } = useCountdown(nm?.scheduled_at);
   return (
-    <section className="flex-1 relative rounded-[28px] overflow-hidden text-white px-[34px] py-[30px] shadow-[0_24px_50px_rgba(11,94,69,0.25)]" style={{ background: "linear-gradient(135deg, #08402F, #0B5E45 45%, #16A37A)" }} data-testid="next-match-card">
+    <section className="flex-1 min-w-0 relative rounded-[24px] lg:rounded-[28px] overflow-hidden text-white px-5 py-5 lg:px-[34px] lg:py-[30px] shadow-[0_24px_50px_rgba(11,94,69,0.25)]" style={{ background: "linear-gradient(135deg, #08402F, #0B5E45 45%, #16A37A)" }} data-testid="next-match-card">
       <StarPattern id="nm" opacity={0.1} />
       <div aria-hidden="true" className="absolute -top-20 -left-16 w-[280px] h-[280px] rounded-full" style={{ background: "radial-gradient(circle, rgba(240,207,122,0.45), rgba(240,207,122,0) 70%)" }} />
       {nm ? (
         <>
-          <div className="relative flex justify-between items-center">
-            <div>
-              <div className="text-[15px] text-[#F0CF7A] font-semibold">مباراتكم القادمة · الجولة {nm.round}{nm.stage ? ` · ${nm.stage}` : ""}</div>
-              <div className="flex items-center gap-4 mt-2.5"><span className="text-[40px] font-extrabold">{shortName(me)}</span><span className="w-11 h-11 rounded-[14px] grid place-items-center font-extrabold text-[15px] text-[#101412]" style={{ background: GRADS[1] }}>ضد</span>{nm.opponent ? <span className="text-[40px] font-extrabold">{shortName(nm.opponent.name)}</span> : <span className="text-[22px] font-bold text-[#CDEBDD]">{nm.opponent_slot || "يُحدد لاحقاً"}</span>}</div>
-              <div className="text-base text-[#CDEBDD] mt-1">{fmtDateTime(nm.scheduled_at)} · {qpm} أسئلة</div>
+          <div className="relative flex flex-col lg:flex-row justify-between lg:items-center gap-4">
+            <div className="min-w-0">
+              <div className="text-sm lg:text-[15px] text-[#F0CF7A] font-semibold">مباراتكم القادمة · الجولة {nm.round}{nm.stage ? ` · ${nm.stage}` : ""}</div>
+              <div className="flex items-center gap-3 lg:gap-4 mt-2.5 flex-wrap"><span className="text-[26px] lg:text-[40px] font-extrabold">{shortName(me)}</span><span className="w-10 h-10 lg:w-11 lg:h-11 rounded-[14px] grid place-items-center font-extrabold text-[15px] text-[#101412]" style={{ background: GRADS[1] }}>ضد</span>{nm.opponent ? <span className="text-[26px] lg:text-[40px] font-extrabold">{shortName(nm.opponent.name)}</span> : <span className="text-lg lg:text-[22px] font-bold text-[#CDEBDD]">{nm.opponent_slot || "يُحدد لاحقاً"}</span>}</div>
+              <div className="text-sm lg:text-base text-[#CDEBDD] mt-1">{fmtDateTime(nm.scheduled_at)} · {qpm} أسئلة</div>
             </div>
             <div className="flex gap-2.5" data-testid="countdown">
-              {parts.map(([v, l]) => <div key={l} className="w-[76px] text-center bg-white/10 border border-white/20 rounded-[18px] py-3"><div className="text-[30px] font-extrabold leading-tight">{String(v).padStart(2, "0")}</div><div className="text-[13px] text-[#CDEBDD]">{l}</div></div>)}
+              {parts.map(([v, l]) => <div key={l} className="w-[64px] lg:w-[76px] text-center bg-white/10 border border-white/20 rounded-[18px] py-2.5 lg:py-3"><div className="text-[24px] lg:text-[30px] font-extrabold leading-tight">{String(v).padStart(2, "0")}</div><div className="text-[13px] text-[#CDEBDD]">{l}</div></div>)}
             </div>
           </div>
-          <div className="relative flex items-center gap-3.5 mt-6">
+          <div className="relative flex flex-wrap items-center gap-3 lg:gap-3.5 mt-5 lg:mt-6">
             {open ? <Link to="/school/room" className="btn btn-gold text-[17px] font-extrabold px-[30px] py-3.5 rounded-2xl" data-testid="enter-room-button">دخول غرفة المسابقة</Link>
               : <button type="button" disabled className="btn btn-gold text-[17px] font-extrabold px-[30px] py-3.5 rounded-2xl" data-testid="enter-room-button">دخول غرفة المسابقة</button>}
             <Link to="/school/camera" className="btn bg-white/10 text-white border border-white/30 rounded-2xl font-semibold" data-testid="camera-test-link">اختبار الكاميرا والصوت</Link>
@@ -63,7 +63,7 @@ function PositionRing({ pos, total, mastery }) {
   const C = 389.6;
   const frac = total ? (total - pos + 1) / total : 0;
   return (
-    <section className="w-[300px] card rounded-[28px] p-6 flex flex-col items-center" data-testid="position-ring">
+    <section className="w-full lg:w-[300px] card rounded-[28px] p-6 flex flex-col items-center" data-testid="position-ring">
       <div className="text-[17px] font-bold self-start">مركزكم الحالي</div>
       <div className="relative w-[150px] h-[150px] mt-3">
         <svg aria-hidden="true" width="150" height="150" viewBox="0 0 150 150">
@@ -81,7 +81,7 @@ function PositionRing({ pos, total, mastery }) {
 function RoundChart({ results, qpm }) {
   const data = [...results].reverse().map((r) => ({ name: `الجولة ${r.round}`, v: r.my_score }));
   return (
-    <section className="flex-1 card rounded-[28px] px-[26px] py-6" data-testid="round-chart">
+    <section className="flex-1 min-w-0 card rounded-[28px] px-4 lg:px-[26px] py-5 lg:py-6" data-testid="round-chart">
       <div className="flex justify-between items-center"><span className="text-[19px] font-bold">نقاط الأسئلة في كل جولة</span><span className="text-[13px] text-[#5B6660]">من {qpm}</span></div>
       <div className="h-[240px] mt-2.5" dir="ltr">
         <ResponsiveContainer width="100%" height="100%">
@@ -99,10 +99,27 @@ function RoundChart({ results, qpm }) {
   );
 }
 
-function CertButton({ school }) {
-  const { data } = useQuery({ queryKey: ["cert-status"], queryFn: () => api.get("/certificates/status").then((r) => r.data) });
-  if (!data?.published || !school) return null;
-  return <button type="button" className="btn btn-gold" onClick={() => downloadPdf(`/certificates/${school.id}.pdf`, "certificate.pdf")} data-testid="school-cert-download"><Icon name="download" size={18} />تحميل شهادة المدرسة</button>;
+// شهادات المدرسة: تظهر بعد أن ترسلها الإدارة لهذه المدرسة
+function CertCard({ school }) {
+  const { data } = useQuery({ queryKey: ["my-certs"], queryFn: () => api.get("/certificates/mine").then((r) => r.data) });
+  if (!data?.sent || !school) return null;
+  return (
+    <section className="card rounded-[28px] px-5 md:px-[26px] py-5 flex flex-col gap-3" style={{ background: "linear-gradient(160deg, #FFF8E6, #FBF1DA)" }} data-testid="school-certs">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div><div className="text-[19px] font-extrabold">شهادات الشكر والتقدير</div><div className="text-sm text-[#5B6660]">جاهزة للتحميل والطباعة · بارك الله في جهودكم</div></div>
+        <button type="button" className="btn btn-gold" onClick={() => downloadPdf(`/certificates/${school.id}/all.pdf`, "الشهادات.pdf")} data-testid="school-cert-all"><Icon name="download" size={18} />تحميل الكل</button>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
+        {data.certs.map((c) => (
+          <button key={c.kind} type="button" className="bg-white rounded-2xl px-4 py-3 text-right border-0 cursor-pointer shadow-[0_8px_20px_rgba(16,40,30,0.06)] hover:shadow-[0_0_0_2px_#F0CF7A]"
+            onClick={() => downloadPdf(`/certificates/${school.id}/${c.kind}.pdf`, `${c.label}.pdf`)} data-testid={`school-cert-${c.kind}`}>
+            <span className="block font-bold">{c.label}</span>
+            <span className="text-sm text-[#5B6660] flex items-center gap-1.5"><Icon name="download" size={14} />{c.name || ""}</span>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
 }
 
 export default function SchoolHome() {
@@ -114,19 +131,20 @@ export default function SchoolHome() {
   const students = s?.students?.map((x) => x.name).filter(Boolean).join(" و ") || "—";
   return (
     <>
-      <PageHeader title={s?.name || "…"} sub={`محافظة ${s?.governorate || ""} · الطالبان: ${students}`} actions={<CertButton school={s} />} />
-      <div className="grid grid-cols-4 gap-[18px]">
+      <PageHeader title={s?.name || "…"} sub={`محافظة ${s?.governorate || ""} · الطالبان: ${students}`} />
+      <CertCard school={s} />
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 lg:gap-[18px]">
         <Kpi i={0} label="نقاط الدوري" value={row.pts} unit="نقطة" note={`${row.won ?? 0} من ${row.played ?? 0}`} icon="trophy" grad={GRADS[0]} />
         <Kpi i={1} label="المركز الحالي" value={row.position} unit={`من ${d?.total_schools ?? 0}`} note={row.position === 1 ? "الصدارة" : row.position <= 3 ? "منصة التتويج" : "بالتوفيق"} icon="star" grad={GRADS[1]} />
         <Kpi i={2} label="نقاط الأسئلة" value={row.qp} unit="نقطة" note={`${num(row.qp || 0)} نقطة`} icon="chart" grad={GRADS[2]} />
         <Kpi i={3} label="الإجابات الصحيحة" value={row.correct} unit={`من ${totalQ}`} note={`${mastery}%`} icon="check" grad={GRADS[3]} />
       </div>
-      <div className="flex gap-[18px]"><NextMatch nm={d?.next_match} me={s?.name} qpm={d?.questions_per_match} /><PositionRing pos={row.position} total={d?.total_schools} mastery={mastery} /></div>
-      <div className="flex gap-[18px]">
+      <div className="flex flex-col lg:flex-row gap-4 lg:gap-[18px]"><NextMatch nm={d?.next_match} me={s?.name} qpm={d?.questions_per_match} /><PositionRing pos={row.position} total={d?.total_schools} mastery={mastery} /></div>
+      <div className="flex flex-col lg:flex-row gap-4 lg:gap-[18px]">
         <RoundChart results={d?.results || []} qpm={d?.questions_per_match} />
-        <section className="w-[470px] card rounded-[28px] px-[26px] py-6" data-testid="results-card"><div className="text-[19px] font-bold mb-2">نتائج جولاتكم</div><ResultsList results={(d?.results || []).slice(0, 4)} winPoints={d?.win_points} /></section>
+        <section className="w-full lg:w-[470px] card rounded-[28px] px-4 lg:px-[26px] py-5 lg:py-6" data-testid="results-card"><div className="text-[19px] font-bold mb-2">نتائج جولاتكم</div><ResultsList results={(d?.results || []).slice(0, 4)} winPoints={d?.win_points} /></section>
       </div>
-      <div className="flex gap-[18px] items-start"><MessageForm /><MessageThreads limit={4} /></div>
+      <div className="flex flex-col lg:flex-row gap-4 lg:gap-[18px] items-stretch lg:items-start"><MessageForm /><MessageThreads limit={4} /></div>
     </>
   );
 }

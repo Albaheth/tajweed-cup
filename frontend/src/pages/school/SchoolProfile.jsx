@@ -22,7 +22,7 @@ function PasswordCard() {
     } catch (ex) { toast.error(errMsg(ex)); }
   };
   return (
-    <form onSubmit={save} className="w-[400px] card rounded-[28px] p-6 flex flex-col gap-3" data-testid="school-password-form">
+    <form onSubmit={save} className="w-full lg:w-[400px] card rounded-[28px] p-5 lg:p-6 flex flex-col gap-3" data-testid="school-password-form">
       <div className="text-[19px] font-bold">تغيير كلمة المرور</div>
       {[["current_password", "كلمة المرور الحالية"], ["new_password", "كلمة المرور الجديدة"], ["confirm", "تأكيد كلمة المرور"]].map(([k, l]) => (
         <label key={k} className="label">{l}<input type="password" className="field" dir="ltr" value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} required minLength={k === "current_password" ? 1 : 6} data-testid={`sp-${k}`} /></label>
@@ -57,10 +57,10 @@ export default function SchoolProfile() {
         <ReadOnly label="اسم المستخدم" value={s.username} ltr />
         <span className="chip chip-gray mr-auto">تعديل هذه البيانات من صلاحية الإدارة</span>
       </section>
-      <div className="flex gap-[18px] items-start">
-        <form onSubmit={save} className="flex-1 card rounded-[28px] p-6 flex flex-col gap-4" data-testid="school-profile-form">
+      <div className="flex flex-col lg:flex-row gap-4 lg:gap-[18px] items-stretch lg:items-start">
+        <form onSubmit={save} className="flex-1 min-w-0 card rounded-[28px] p-5 lg:p-6 flex flex-col gap-4" data-testid="school-profile-form">
           <div className="text-[19px] font-bold">الطالبان والمعلم المشرف</div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {f.students.map((st, i) => (
               <div key={i} className="flex items-center gap-3 bg-[#F7F9F8] rounded-2xl p-3">
                 <ImageSlot path={st.photo} kind="student_photo" size={64} onChange={(v) => setStudent(i, "photo", v)} testId={`profile-student-${i}-photo`} />
@@ -68,7 +68,7 @@ export default function SchoolProfile() {
               </div>
             ))}
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label className="label">المعلم المشرف<input className="field" value={f.supervisor_name} onChange={(e) => setF({ ...f, supervisor_name: e.target.value })} data-testid="profile-supervisor" /></label>
             <label className="label">رقم التواصل<input className="field" dir="ltr" value={f.supervisor_phone} onChange={(e) => setF({ ...f, supervisor_phone: e.target.value })} data-testid="profile-phone" /></label>
           </div>

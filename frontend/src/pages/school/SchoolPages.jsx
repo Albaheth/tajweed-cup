@@ -28,10 +28,10 @@ export function MessageForm() {
     } catch (ex) { toast.error(errMsg(ex)); } finally { setBusy(false); }
   };
   return (
-    <form onSubmit={send} className="flex-1 card rounded-[28px] px-[26px] py-6 flex flex-col gap-3.5" data-testid="message-form">
+    <form onSubmit={send} className="flex-1 min-w-0 card rounded-[28px] px-4 lg:px-[26px] py-5 lg:py-6 flex flex-col gap-3.5" data-testid="message-form">
       <div className="text-[19px] font-bold">مراسلة إدارة البرنامج</div>
-      <div className="flex gap-3.5">
-        <label className="label w-[220px]">نوع الرسالة<select className="field font-normal" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })} data-testid="message-type-select">{MSG_TYPES.map((t) => <option key={t}>{t}</option>)}</select></label>
+      <div className="flex flex-col sm:flex-row gap-3.5">
+        <label className="label sm:w-[220px]">نوع الرسالة<select className="field font-normal" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })} data-testid="message-type-select">{MSG_TYPES.map((t) => <option key={t}>{t}</option>)}</select></label>
         <label className="label flex-1">العنوان<input className="field font-normal" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} required minLength={2} data-testid="message-title-input" /></label>
       </div>
       <label className="label">التفاصيل<textarea rows={2} className="field font-normal resize-none" value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} data-testid="message-body-input" /></label>
@@ -52,7 +52,7 @@ export function MessageThreads({ limit }) {
   const { data = [] } = useQuery({ queryKey: ["my-messages"], queryFn: () => api.get("/messages/mine").then((r) => r.data), refetchInterval: 30_000 });
   const list = limit ? data.slice(0, limit) : data;
   return (
-    <section className="w-[470px] card rounded-[28px] px-[26px] py-6" data-testid="message-threads">
+    <section className="w-full lg:w-[470px] card rounded-[28px] px-4 lg:px-[26px] py-5 lg:py-6" data-testid="message-threads">
       <div className="text-[19px] font-bold mb-2">رسائلكم السابقة</div>
       {list.map((t) => (
         <div key={t.id} className="py-3 border-t border-[#F0F3F1]" data-testid={`thread-${t.id}`}>
@@ -72,9 +72,9 @@ export function ResultsList({ results = [], winPoints = 3 }) {
   return (
     <>
       {results.map((r) => (
-        <div key={r.id} className="flex items-center gap-3.5 py-3 border-t border-[#F0F3F1]" data-testid={`result-${r.id}`}>
+        <div key={r.id} className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 py-3 border-t border-[#F0F3F1]" data-testid={`result-${r.id}`}>
           <span className="w-[42px] h-[42px] rounded-[14px] bg-[#E3F4EC] text-[#0B5E45] grid place-items-center font-extrabold text-sm">ج{r.round}</span>
-          <span className="flex-1"><span className="block font-bold">ضد {r.opponent?.name || r.opponent_slot || "يُحدد لاحقاً"}</span><span className="text-[13px] text-[#5B6660]">{fmtDate(r.scheduled_at)}</span></span>
+          <span className="flex-1 min-w-[150px]"><span className="block font-bold">ضد {r.opponent?.name || r.opponent_slot || "يُحدد لاحقاً"}</span><span className="text-[13px] text-[#5B6660]">{fmtDate(r.scheduled_at)}</span></span>
           <span className="text-[22px] font-extrabold">{num(r.my_score)} – {num(r.opp_score)}</span>
           <span className={`chip ${r.won ? "chip-mint" : "chip-cream"}`}>{r.won ? `فوز +${winPoints}` : "لعل الخير في القادم"}</span>
         </div>
@@ -89,7 +89,7 @@ export function SchoolResults() {
   return (
     <>
       <PageHeader title="نتائج جولاتكم" sub={data?.school?.name} />
-      <section className="card rounded-[28px] px-[26px] py-4"><ResultsList results={data?.results} winPoints={data?.win_points} /></section>
+      <section className="card rounded-[28px] px-4 lg:px-[26px] py-4"><ResultsList results={data?.results} winPoints={data?.win_points} /></section>
     </>
   );
 }
@@ -105,7 +105,7 @@ export function SchoolStandings() {
       <PageHeader title="جدول الترتيب" sub={`لا أحد مغلوب في العلم، ولكل مدرسة مركزها${mine ? ` · مركز ${shortName(mine.name)}: ${mine.position}` : ""}${lane}`} />
       <StandingsTable rows={data} highlightId={user.school_id} />
       {rounds.some((r) => r.matches.some((m) => m.bracket)) && (
-        <section><h2 className="text-2xl font-extrabold mb-3.5">شجرة التصفيات</h2><Bracket rounds={rounds} standings={data} /></section>
+        <section><h2 className="text-2xl font-extrabold mb-3.5">شجرة التصفيات</h2><div className="overflow-x-auto pb-2"><div className="min-w-[980px] lg:min-w-0"><Bracket rounds={rounds} standings={data} /></div></div></section>
       )}
     </>
   );
@@ -125,7 +125,7 @@ export function SchoolMessagesPage() {
   return (
     <>
       <PageHeader title="مراسلة الإدارة" sub="أرسلوا استفساراتكم أو المشكلات التقنية، وتابعوا رد الإدارة" />
-      <div className="flex gap-[18px] items-start"><MessageForm /><MessageThreads /></div>
+      <div className="flex flex-col lg:flex-row gap-4 lg:gap-[18px] items-stretch lg:items-start"><MessageForm /><MessageThreads /></div>
     </>
   );
 }

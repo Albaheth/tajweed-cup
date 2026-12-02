@@ -8,7 +8,7 @@ import { ImageSlot } from "@/components/Upload";
 import { Icon } from "@/components/Icon";
 import { AuditList } from "./AuditList";
 
-const EMPTY = { name: "", governorate: "مسقط", logo: null, students: [{ name: "", photo: null }, { name: "", photo: null }], supervisor_name: "", supervisor_phone: "", username: "", password: "" };
+const EMPTY = { name: "", governorate: "مسقط", logo: null, students: [{ name: "", photo: null, gender: "m" }, { name: "", photo: null, gender: "m" }], supervisor_name: "", supervisor_gender: "m", supervisor_phone: "", username: "", password: "" };
 
 export function SchoolForm({ open, school, onClose }) {
   const qc = useQueryClient();
@@ -91,7 +91,10 @@ export function SchoolForm({ open, school, onClose }) {
                 {(meta?.governorates || []).map((g) => <option key={g}>{g}</option>)}
               </select>
             </label>
-            <label className="label">المعلم المشرف<input className="field" value={f.supervisor_name} onChange={(e) => set("supervisor_name", e.target.value)} data-testid="school-supervisor-input" /></label>
+            <label className="label">المعلم المشرف
+              <span className="flex gap-2"><input className="field" value={f.supervisor_name} onChange={(e) => set("supervisor_name", e.target.value)} data-testid="school-supervisor-input" />
+                <select className="field w-[110px]" value={f.supervisor_gender || "m"} onChange={(e) => set("supervisor_gender", e.target.value)} aria-label="معلم أم معلمة" data-testid="school-supervisor-gender"><option value="m">معلم</option><option value="f">معلمة</option></select></span>
+            </label>
             <label className="label">رقم التواصل<input className="field" dir="ltr" value={f.supervisor_phone} onChange={(e) => set("supervisor_phone", e.target.value)} data-testid="school-phone-input" /></label>
           </div>
         </div>
@@ -99,7 +102,10 @@ export function SchoolForm({ open, school, onClose }) {
           {f.students.map((s, i) => (
             <div key={i} className="flex items-center gap-3 bg-[#F7F9F8] rounded-2xl p-3">
               <ImageSlot path={s.photo} kind="student_photo" size={60} onChange={(v) => setStudent(i, "photo", v)} testId={`student-${i}-photo`} />
-              <label className="label flex-1">اسم الطالب {i === 0 ? "الأول" : "الثاني"}<input className="field bg-white" value={s.name} onChange={(e) => setStudent(i, "name", e.target.value)} data-testid={`student-${i}-name-input`} /></label>
+              <label className="label flex-1">اسم الطالب {i === 0 ? "الأول" : "الثاني"}
+                <span className="flex gap-2"><input className="field bg-white" value={s.name} onChange={(e) => setStudent(i, "name", e.target.value)} data-testid={`student-${i}-name-input`} />
+                  <select className="field bg-white w-[96px]" value={s.gender || "m"} onChange={(e) => setStudent(i, "gender", e.target.value)} aria-label="طالب أم طالبة" data-testid={`student-${i}-gender`}><option value="m">طالب</option><option value="f">طالبة</option></select></span>
+              </label>
             </div>
           ))}
         </div>

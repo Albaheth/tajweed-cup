@@ -48,7 +48,8 @@
         --radius: 1rem;
     }
     * { @apply border-border; box-sizing: border-box; }
-    html, body { min-width: 1280px; }
+    /* الإدارة والتحكيم للحاسوب (عرض أدنى 1280px في تخطيطاتها)، والصفحات العامة وحساب المدرسة وغرفة الطلاب متجاوبة مع الهاتف */
+    html, body { overflow-x: hidden; }
     body {
         margin: 0;
         font-family: "Changa", sans-serif;

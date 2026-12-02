@@ -7,7 +7,7 @@ from datetime import datetime, timezone, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
 
-from core import db, now_iso, require, user_from_token, get_settings, clean, STAFF_ROLES, NO_ID, SCHOOL_BRIEF
+from core import db, now_iso, require, user_from_token, session_ok, get_settings, clean, STAFF_ROLES, NO_ID, SCHOOL_BRIEF
 from qparser import normalize_ar
 from questions import record_usage, mix_for, ordered
 
@@ -762,6 +762,11 @@ async def ws_loop(ws: WebSocket, room: Room, sock: dict, user: dict | None):
         while True:
             msg = await ws.receive_json()
             if msg.get("t") == "ping":
+                if user and user.get("_sid") and not await session_ok(user["_sid"]):
+                    # دخل الحساب من جهاز آخر: يخرج هذا الجهاز من الغرفة
+                    await send(sock, {"t": "denied", "text": "سُجّل الدخول إلى حسابكم من جهاز آخر، فخرجتم من هذا الجهاز"})
+                    await ws.close(4401)
+                    break
                 extra = {}
                 if msg.get("rtt") is not None:
                     extra["rtt"] = int(msg["rtt"])
@@ -808,6 +813,10 @@ async def match_ws(ws: WebSocket, mid: str, token: str = "", key: str = ""):
         side, name = "display", "شاشة العرض"
     else:
         user = await user_from_token(token)
+        if user and user.get("_revoked"):
+            await ws.send_json({"t": "denied", "text": "سُجّل الدخول إلى حسابكم من جهاز آخر، فخرجتم من هذا الجهاز"})
+            await ws.close(4401)
+            return
         side = await role_in(user, room.m) if user and not user.get("must_change_password") else None
         if not side:
             await ws.send_json({"t": "denied", "text": "لا تملك صلاحية دخول هذه الغرفة"})
