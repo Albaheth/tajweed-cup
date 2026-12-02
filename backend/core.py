@@ -34,7 +34,7 @@ DEFAULT_SETTINGS = {
     "type_order": ["mcq", "tf", "fill", "match", "essay", "oral"],
     "schedule": {"start_date": "2026-11-01", "weekdays": [0], "times": ["09:00"], "holidays": []},
 }
-SCHOOL_BRIEF = {"_id": 0, "id": 1, "name": 1, "governorate": 1, "logo": 1, "active": 1}
+SCHOOL_BRIEF = {"_id": 0, "id": 1, "name": 1, "governorate": 1, "logo": 1, "active": 1, "withdrawn": 1}
 NO_ID = {"_id": 0}
 
 
@@ -258,7 +258,9 @@ async def compute_standings() -> list:
             base = cmp
             # الترتيب يتبع شجرة التصفيات أولاً، ثم النقاط داخل المسار الواحد
             cmp = lambda x, y: ((x["range"] or [99, 99]) > (y["range"] or [99, 99])) - ((x["range"] or [99, 99]) < (y["range"] or [99, 99])) or base(x, y)
-    rows = sorted(table.values(), key=cmp_to_key(cmp))
+    # المدرسة المنسحبة في المركز الأخير دائماً
+    rank = cmp
+    rows = sorted(table.values(), key=cmp_to_key(lambda x, y: (bool(x.get("withdrawn")) - bool(y.get("withdrawn"))) or rank(x, y)))
     for i, r in enumerate(rows):
         r["position"] = i + 1
     return rows

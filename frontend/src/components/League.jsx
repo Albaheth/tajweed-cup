@@ -12,7 +12,7 @@ const MatchScore = ({ m }) => {
     <div className="card rounded-[24px] px-[22px] py-5" data-testid={`public-match-${m.id}`}>
       <div className="flex justify-between text-[13px] text-[#5B6660]">
         <span>{fmtDate(m.scheduled_at)} · {fmtTime(m.scheduled_at)}</span>
-        <span className={`chip ${done ? "chip-mint" : "chip-gray"}`}>{done ? "انتهت" : "مجدولة"}</span>
+        <span className={`chip ${m.forfeit ? "chip-gold" : done ? "chip-mint" : "chip-gray"}`}>{m.forfeit ? "فوز بالانسحاب" : done ? "انتهت" : "مجدولة"}</span>
       </div>
       <div className="flex items-center justify-between mt-4 gap-2">
         <span className={sidePending(m, "a") ? "text-[14px] font-semibold text-[#8A938E]" : "font-bold text-[17px]"}>{sideName(m, "a")}</span>
@@ -75,7 +75,8 @@ export const RoundCard = ({ r, onMatchClick, actions }) => {
             </span>
           )}
           <span className={`flex-1 text-right ${sidePending(m, "a") ? "text-[11.5px] text-[#8A938E]" : "font-semibold"}`}>{sideName(m, "a")}</span>
-          {m.status === "finished" ? <span className="text-xs font-extrabold text-[#0B5E45] px-1.5 shrink-0">{num(m.score_a)} – {num(m.score_b)}</span> : <span className="text-xs text-[#8A6216] font-bold px-1.5 shrink-0">ضد</span>}
+          {m.forfeit ? <span className="text-[11px] font-extrabold text-[#8A6216] bg-[#FBF1DA] rounded-full px-2 shrink-0" title={`فوز بالانسحاب ${num(m.score_a)} – ${num(m.score_b)}`} data-testid={`match-forfeit-${m.id}`}>انسحاب</span>
+            : m.status === "finished" ? <span className="text-xs font-extrabold text-[#0B5E45] px-1.5 shrink-0">{num(m.score_a)} – {num(m.score_b)}</span> : <span className="text-xs text-[#8A6216] font-bold px-1.5 shrink-0">ضد</span>}
           <span className={`flex-1 text-left ${sidePending(m, "b") ? "text-[11.5px] text-[#8A938E]" : "font-semibold"}`}>{sideName(m, "b")}</span>
         </button>
       ))}

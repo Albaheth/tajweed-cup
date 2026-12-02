@@ -37,7 +37,7 @@ export const StandingsTable = ({ rows = [], highlightId }) => (
             <td className="py-3 px-2">
               <div className="flex items-center gap-3">
                 <SchoolBadge school={s} soft />
-                <span><span className="block font-bold">{s.name}{s.active === false && <span className="chip chip-gray mr-2" data-testid={`standing-inactive-${s.id}`}>معطّلة</span>}</span><span className="text-[13px] text-[#5B6660]">{s.governorate}</span>{s.range && s.range[0] !== s.range[1] && <span className="chip chip-cream mr-2 text-[11.5px]" data-testid={`standing-range-${s.id}`}>تتنافس على المراكز {s.range[0]}–{s.range[1]}</span>}</span>
+                <span><span className="block font-bold">{s.name}{s.active === false && <span className="chip chip-gray mr-2" data-testid={`standing-inactive-${s.id}`}>معطّلة</span>}{s.withdrawn && <span className="chip chip-red mr-2" data-testid={`standing-withdrawn-${s.id}`}>منسحبة</span>}</span><span className="text-[13px] text-[#5B6660]">{s.governorate}</span>{!s.withdrawn && s.range && s.range[0] !== s.range[1] && <span className="chip chip-cream mr-2 text-[11.5px]" data-testid={`standing-range-${s.id}`}>تتنافس على المراكز {s.range[0]}–{s.range[1]}</span>}</span>
               </div>
             </td>
             <td className="text-center py-3 px-2">{s.played}</td>
