@@ -239,7 +239,7 @@ def draw_cert(c, kind, row, school, cfg, assets, honors):
     c.setFont("ChangaBold", fs)
     c.drawCentredString(W / 2, cy - fs * 0.36, ar(name))
     # النص
-    y = H - 328
+    y = H - 322
     if t["place"]:
         pw = pdfmetrics.stringWidth(arabic_reshaper.reshape(f"المركز {t['place']}"), "ChangaBold", 13) + 30
         c.setFillColor(HexColor("#FBF1DA"))
@@ -252,22 +252,22 @@ def draw_cert(c, kind, row, school, cfg, assets, honors):
     for line in wrap(t["body"], "ChangaMedium", 16.5, W - 240):
         c.setFont("ChangaMedium", 16.5)
         c.drawCentredString(W / 2, y, ar(line))
-        y -= 30
+        y -= 28
     c.setFillColor(gold)
     c.setFont("ChangaMedium", 12.5)
-    c.drawCentredString(W / 2, y - 4, ar(f"{cfg['league']} · {cfg['season']}"))
+    c.drawCentredString(W / 2, y - 2, ar(f"{cfg['league']} · {cfg['season']}"))
     # التوقيعان والختم
     for x, label, sig in ((W - 175, cfg["director_label"], assets["sig_director"]), (175, cfg["dept_label"], assets["sig_dept"])):
         c.setFillColor(green)
         c.setFont("ChangaBold", 15)
-        c.drawCentredString(x, 140, ar(label))
+        c.drawCentredString(x, 124, ar(label))
         c.setStrokeColor(HexColor("#D9DED9"))
         c.setLineWidth(0.6)
         c.setDash(2, 3)
-        c.line(x - 80, 72, x + 80, 72)
+        c.line(x - 80, 60, x + 80, 60)
         c.setDash()
-        draw_logo(c, sig, x, 102, 150, 56)
-    draw_logo(c, assets["stamp"], W / 2, 104, 100)
+        draw_logo(c, sig, x, 88, 150, 50)
+    draw_logo(c, assets["stamp"], W / 2, 92, 92)
     c.showPage()
 
 
