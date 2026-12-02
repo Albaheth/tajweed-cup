@@ -41,7 +41,7 @@ export function DeviceCheck() {
   return (
     <div className="card rounded-[28px] p-5 flex flex-col gap-3" data-testid="device-check">
       <div className="font-extrabold text-lg">اختبار الكاميرا والميكروفون</div>
-      <div className="relative h-[300px] rounded-[22px] overflow-hidden" style={{ background: "linear-gradient(170deg, #1C2A25, #0F1814)" }}>
+      <div className="relative h-[220px] lg:h-[300px] rounded-[22px] overflow-hidden" style={{ background: "linear-gradient(170deg, #1C2A25, #0F1814)" }}>
         <video ref={video} autoPlay muted playsInline className="w-full h-full object-cover" />
         {state !== "on" && <div className="absolute inset-0 grid place-items-center text-white/80">{state === "denied" ? "لم يُسمح بالوصول للكاميرا أو الميكروفون" : "اضغط «بدء الاختبار»"}</div>}
       </div>
@@ -57,8 +57,8 @@ export function DeviceCheck() {
 function TeamReady({ st, side }) {
   const s = st.match[`school_${side}`];
   return (
-    <div className="flex items-center justify-between bg-[#F7F9F8] rounded-2xl px-4 py-3" data-testid={`lobby-team-${side}`}>
-      <span className="flex items-center gap-2.5 font-bold"><SchoolBadge school={s} idx={side === "a" ? 0 : 1} size={36} />{s?.name}</span>
+    <div className="flex flex-wrap items-center justify-between gap-2 bg-[#F7F9F8] rounded-2xl px-4 py-3" data-testid={`lobby-team-${side}`}>
+      <span className="flex items-center gap-2.5 font-bold min-w-0"><SchoolBadge school={s} idx={side === "a" ? 0 : 1} size={36} />{s?.name}</span>
       <span className="flex gap-1.5">
         <span className={`chip ${st.online[side] ? "chip-mint" : "chip-gray"}`}>{st.online[side] ? "متصل" : "غير متصل"}</span>
         <span className={`chip ${st.ready[side] ? "chip-mint" : "chip-gold"}`} data-testid={`ready-chip-${side}`}>{st.ready[side] ? "جاهز" : "غير جاهز"}</span>
@@ -71,11 +71,11 @@ function Lobby({ st, role, rtt, send, reconnect }) {
   const mine = st.ready[role];
   const starter = st.starter ? st.match[`school_${st.starter}`]?.name : null;
   return (
-    <div dir="rtl" className="min-h-screen min-w-[1280px] bg-[#F4F7F5] px-10 py-8 flex flex-col gap-6" data-testid="school-lobby">
+    <div dir="rtl" className="min-h-screen bg-[#F4F7F5] px-4 py-4 lg:px-10 lg:py-8 flex flex-col gap-4 lg:gap-6" data-testid="school-lobby">
       <PageHeader kicker={`الجولة ${st.match.round} · ${fmtDateTime(st.match.scheduled_at)}`} title="قاعة الانتظار" sub="جهّزوا الكاميرا والميكروفون، ثم اضغطوا «جاهز». يبدأ المحكّم المباراة بعد جاهزية الفريقين." actions={<span className="flex gap-2 items-center"><QualityChip rtt={rtt} testId="my-quality" /><ReconnectButton reconnect={reconnect} /></span>} />
-      <div className="grid grid-cols-[1.2fr_1fr] gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-[1.2fr_1fr] gap-4 lg:gap-6">
         <DeviceCheck />
-        <div className="card rounded-[28px] p-6 flex flex-col gap-3">
+        <div className="card rounded-[28px] p-4 lg:p-6 flex flex-col gap-3">
           <div className="text-xl font-extrabold">{shortName(st.match.school_a?.name)} ضد {shortName(st.match.school_b?.name)}</div>
           <TeamReady st={st} side="a" />
           <TeamReady st={st} side="b" />

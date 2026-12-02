@@ -67,7 +67,7 @@ function SchoolShell() {
     { id: "s-profile", to: "/school/profile", label: "ملف المدرسة", icon: "school" },
     { id: "s-camera", to: "/school/camera", label: "اختبار الكاميرا", icon: "cam" },
   ];
-  return <DashLayout nav={nav} subtitle="حساب المدرسة"><Outlet /></DashLayout>;
+  return <DashLayout nav={nav} subtitle="حساب المدرسة" responsive><Outlet /></DashLayout>;
 }
 
 const guard = (roles, el) => <RequireRole roles={roles}>{el}</RequireRole>;

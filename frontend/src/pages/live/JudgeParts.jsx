@@ -5,6 +5,7 @@ import { useCountdown, fmtClock, STATUS_LABEL, VERDICT_LABEL, MODE_LABEL } from 
 import { AnswerText } from "@/components/live/AnswerWidget";
 import { QualityChip, G, GOLD } from "@/components/live/LiveBits";
 import { Icon } from "@/components/Icon";
+import { Modal } from "@/components/Modal";
 
 const nameOf = (st, side) => shortName(st.match[`school_${side}`]?.name);
 // لمن السؤال: «لمدرسة كذا» بالدور، أو «الأسبق بالضغط»، أو «للمدرستين معاً»
@@ -36,7 +37,47 @@ export function ReviveButtons({ st, side, send }) {
 
 const AUTO = { correct: "التصحيح الآلي: صحيحة", wrong: "التصحيح الآلي: خاطئة" };
 
-export function Queue({ st }) {
+const fmtPts = (n) => String(n);
+
+// تعديل درجة سؤال اعتُمد سابقاً: تنعكس على المجموع فوراً، وتصل المدرستين برسالة، وتُحفظ الدرجة السابقة في السجل
+function RegradeModal({ st, q, n, send, onClose }) {
+  const sides = ["a", "b"].filter((s) => q.res?.[s]);
+  const [vals, setVals] = useState(() => Object.fromEntries(sides.map((s) => [s, q.res[s].points])));
+  const [reason, setReason] = useState("");
+  const set = (s, v) => setVals((x) => ({ ...x, [s]: Math.min(q.max, Math.max(0, Math.round(v * 2) / 2)) }));
+  const changed = sides.filter((s) => vals[s] !== q.res[s].points);
+  const save = () => {
+    changed.forEach((s) => send({ t: "regrade", qid: q.id, side: s, points: vals[s], reason }));
+    onClose();
+  };
+  return (
+    <Modal open onClose={onClose} width={560} title={`تعديل درجة السؤال ${n}`} sub={`الدرجة الكاملة ${fmtPts(q.max)} · تنعكس على المجموع فوراً، وتُحفظ الدرجة السابقة في سجل المباراة`} testId="regrade-modal">
+      <div className="flex flex-col gap-3">
+        {sides.map((s) => (
+          <div key={s} className="flex items-center justify-between gap-3 bg-[#F7F9F8] rounded-2xl px-4 py-3" data-testid={`regrade-${s}`}>
+            <span><b className="block">{nameOf(st, s)}</b><span className="text-xs text-[#5B6660]">الحالية: {fmtPts(q.res[s].points)} ({VERDICT_LABEL[q.res[s].verdict]}) · {q.res[s].by_name}</span></span>
+            <span className="flex items-center gap-1.5">
+              {[["كاملة", q.max], ["نصف", q.max / 2], ["صفر", 0]].map(([l, v]) => (
+                <button key={l} type="button" className={`chip border-0 cursor-pointer ${vals[s] === v ? "chip-mint" : "chip-gray"}`} onClick={() => set(s, v)}>{l}</button>
+              ))}
+              <button type="button" className="w-8 h-8 rounded-lg bg-white border border-[#DDE3E0] cursor-pointer font-bold" onClick={() => set(s, vals[s] - 0.5)} aria-label="إنقاص نصف درجة" data-testid={`regrade-dec-${s}`}>−</button>
+              <b className="w-10 text-center text-lg" data-testid={`regrade-val-${s}`}>{fmtPts(vals[s])}</b>
+              <button type="button" className="w-8 h-8 rounded-lg bg-white border border-[#DDE3E0] cursor-pointer font-bold" onClick={() => set(s, vals[s] + 0.5)} aria-label="زيادة نصف درجة" data-testid={`regrade-inc-${s}`}>+</button>
+            </span>
+          </div>
+        ))}
+        <label className="label">سبب التعديل (اختياري، يُسجَّل)<input className="field" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="مثال: خطأ في نطق الحرف لم يُنتبه له" data-testid="regrade-reason" /></label>
+        <div className="flex gap-2">
+          <button type="button" className="btn btn-primary" disabled={!changed.length} onClick={save} data-testid="regrade-save">حفظ التعديل</button>
+          <button type="button" className="btn btn-soft" onClick={onClose}>إلغاء</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+export function Queue({ st, send }) {
+  const [edit, setEdit] = useState(null);
   return (
     <div className="bg-white rounded-[26px] p-[18px] shadow-[0_12px_32px_rgba(16,40,30,0.07)]" data-testid="judge-queue">
       <div className="font-bold text-[17px] mb-2.5">أسئلة المباراة</div>
@@ -45,10 +86,20 @@ export function Queue({ st }) {
         return (
           <div key={q.id} className={`flex items-center gap-2.5 px-2.5 py-2 rounded-[14px] ${s === "now" ? "bg-[#F2FAF6]" : ""}`}>
             <span className="w-[30px] h-[30px] rounded-[10px] grid place-items-center text-[13px] font-extrabold shrink-0" style={s === "done" ? { background: G, color: "#fff" } : s === "now" ? { background: GOLD } : { background: "#F1F4F2" }}>{i + 1}</span>
-            <span className="flex-1 min-w-0"><RichText text={q.text} className="block text-sm font-semibold truncate" /><span className="text-xs text-[#5B6660]">{TYPE_LABEL[q.type]}{q.tiebreak ? " · ترجيحي" : ""} · <b className="text-[#8A6216]">{whoLabel(st, q.mode, q.owner)}</b>{s === "now" ? " · الحالي" : i === st.idx + 1 ? " · التالي" : ""}</span></span>
+            <span className="flex-1 min-w-0"><RichText text={q.text} className="block text-sm font-semibold truncate" /><span className="text-xs text-[#5B6660]">{TYPE_LABEL[q.type]}{q.tiebreak ? " · ترجيحي" : ""} · <b className="text-[#8A6216]">{whoLabel(st, q.mode, q.owner)}</b>{s === "now" ? " · الحالي" : i === st.idx + 1 ? " · التالي" : ""}</span>
+              {q.res && Object.keys(q.res).length > 0 && (
+                <span className="flex items-center gap-1 mt-1 flex-wrap">
+                  {["a", "b"].filter((x) => q.res[x]).map((x) => (
+                    <span key={x} className={`text-[11px] font-bold rounded-full px-2 ${q.res[x].points ? "bg-[#E3F4EC] text-[#0B5E45]" : "bg-[#F1F4F2] text-[#5B6660]"}`}>{nameOf(st, x)} {fmtPts(q.res[x].points)}{q.res[x].edited ? " · معدّلة" : ""}</span>
+                  ))}
+                  {st.phase === "running" && send && <button type="button" className="text-[11px] font-bold text-[#8A6216] bg-[#FBF1DA] border-0 rounded-full px-2 cursor-pointer" onClick={() => setEdit(i)} data-testid={`regrade-open-${i + 1}`}>تعديل</button>}
+                </span>
+              )}
+            </span>
           </div>
         );
       })}
+      {edit !== null && st.queue[edit] && <RegradeModal st={st} q={st.queue[edit]} n={edit + 1} send={send} onClose={() => setEdit(null)} />}
     </div>
   );
 }
@@ -184,7 +235,7 @@ export function TeamAnswer({ st, side, send }) {
       </div>
       {q && a.auto && !r && <div className="text-xs font-bold text-[#0B5E45] mt-2" data-testid={`auto-${side}`}>{AUTO[a.auto]} · بانتظار الاعتماد</div>}
       {r ? (
-        <div className="mt-3 rounded-xl bg-[#E3F4EC] text-[#0B5E45] font-bold text-sm px-3 py-2.5" data-testid={`verdict-${side}`}>{VERDICT_LABEL[r.verdict]} · +{r.points} · اعتمدها {r.by_name}</div>
+        <div className="mt-3 rounded-xl bg-[#E3F4EC] text-[#0B5E45] font-bold text-sm px-3 py-2.5" data-testid={`verdict-${side}`}>{VERDICT_LABEL[r.verdict]} · +{r.points} · {r.edited ? "عدّلها" : "اعتمدها"} {r.by_name}</div>
       ) : q && !notMine && !st.results?.skipped && (
         <div className="flex gap-2 mt-3">
           <button type="button" className="flex-1 font-extrabold text-sm text-white border-0 rounded-xl py-2.5 cursor-pointer" style={{ background: G }} onClick={() => send({ t: "verdict", side, verdict: "correct" })} data-testid={`verdict-correct-${side}`}>صحيحة</button>

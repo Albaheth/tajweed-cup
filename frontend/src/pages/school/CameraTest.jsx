@@ -41,14 +41,14 @@ export default function CameraTest() {
   return (
     <>
       <PageHeader title="اختبار الكاميرا والصوت" sub="تأكدوا من ظهور الصورة وتحرك مؤشر الصوت قبل موعد المباراة" />
-      <div className="flex gap-[18px] items-start">
-        <div className="rounded-[32px] p-1 shadow-[0_24px_50px_rgba(11,94,69,0.2)]" style={{ background: "linear-gradient(135deg, #0B5E45, #16A37A)" }}>
-          <div className="w-[640px] h-[420px] rounded-[28px] overflow-hidden bg-[#08402F] grid place-items-center relative">
+      <div className="flex flex-col lg:flex-row gap-4 lg:gap-[18px] items-stretch lg:items-start">
+        <div className="rounded-[28px] lg:rounded-[32px] p-1 shadow-[0_24px_50px_rgba(11,94,69,0.2)]" style={{ background: "linear-gradient(135deg, #0B5E45, #16A37A)" }}>
+          <div className="w-full lg:w-[640px] aspect-[4/3] lg:aspect-auto lg:h-[420px] rounded-[24px] lg:rounded-[28px] overflow-hidden bg-[#08402F] grid place-items-center relative">
             <video ref={video} autoPlay muted playsInline className="w-full h-full object-cover" style={{ transform: "scaleX(-1)", display: state === "on" ? "block" : "none" }} data-testid="camera-preview" />
             {state !== "on" && <div className="text-[#CDEBDD] flex flex-col items-center gap-3 absolute"><Icon name="cam" size={42} color="#F0CF7A" />{state === "error" ? "تعذّر الوصول للكاميرا أو الميكروفون، تحققوا من أذونات المتصفح" : "اضغطوا «بدء الاختبار»"}</div>}
           </div>
         </div>
-        <div className="flex-1 card rounded-[28px] p-6 flex flex-col gap-4">
+        <div className="flex-1 card rounded-[28px] p-5 lg:p-6 flex flex-col gap-4">
           <div className="text-[19px] font-bold">مستوى الصوت</div>
           <div className="h-4 rounded-full bg-[#EEF3F0] overflow-hidden"><div className="h-full rounded-full transition-[width] duration-100" style={{ width: `${level}%`, background: "linear-gradient(90deg, #16A37A, #C9962E)" }} data-testid="mic-level" /></div>
           <div className="text-sm text-[#5B6660]">تحدّثوا قليلاً، يجب أن يتحرك المؤشر.</div>

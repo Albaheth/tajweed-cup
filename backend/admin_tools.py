@@ -166,7 +166,7 @@ async def new_season(body: NewSeasonIn, _: dict = Depends(super_dep)):
         await db.rounds.delete_many({})
         await db.live_answers.delete_many({})
         await db.match_video.delete_many({})
-        await db.schools.update_many({}, {"$unset": {"withdrawn": ""}})  # مسابقة جديدة: لا انسحاب سابق
+        await db.schools.update_many({}, {"$unset": {"withdrawn": "", "cert_sent": ""}})  # مسابقة جديدة: لا انسحاب ولا شهادات سابقة
         ROOMS.clear()
     if body.schools:
         ids = await db.schools.distinct("id")

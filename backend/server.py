@@ -6,7 +6,8 @@ from contextlib import suppress
 from datetime import timedelta, datetime, timezone
 from typing import List, Optional
 
-from fastapi import FastAPI, APIRouter, Depends, HTTPException, UploadFile, File, Form, Query, Response
+import jwt
+from fastapi import FastAPI, APIRouter, Depends, HTTPException, UploadFile, File, Form, Query, Response, Header
 from pymongo import ASCENDING, DESCENDING, IndexModel
 from pydantic import BaseModel, Field
 from starlette.middleware.cors import CORSMiddleware
@@ -15,6 +16,7 @@ from core import (
     db, client, now_iso, new_id, hash_pw, verify_pw, gen_password, make_token, public_user, current_user,
     user_from_token, require, get_settings, local_to_utc_iso, compute_standings, rounds_view,
     ADMIN_ROLES, STAFF_ROLES, GOVERNORATES, NO_ID, clean,
+    JWT_SECRET, SINGLE_SESSION_ROLES, active_session, open_session,
 )
 from storage import put_object, get_object, init_storage, APP_NAME
 from seed import ensure_super_admin, seed_demo, migrate
@@ -36,6 +38,7 @@ INDEXES: dict[str, list[IndexModel]] = {
     "messages": [IndexModel([("id", ASCENDING)], name="id", unique=True), IndexModel([("school_id", ASCENDING), ("created_at", DESCENDING)], name="school_created"), IndexModel([("read", ASCENDING)], name="read")],
     "audit_logs": [IndexModel([("id", ASCENDING)], name="id", unique=True)],
     "files": [IndexModel([("path", ASCENDING)], name="path", unique=True)],
+    "sessions": [IndexModel([("sid", ASCENDING)], name="sid", unique=True), IndexModel([("user_id", ASCENDING), ("active", ASCENDING)], name="user_active")],
     "live_presence": [IndexModel([("sid", ASCENDING)], name="sid", unique=True), IndexModel([("mid", ASCENDING), ("seen", DESCENDING)], name="mid_seen")],
     "live_answers": [IndexModel([("match_id", ASCENDING), ("qid", ASCENDING), ("side", ASCENDING)], name="match_q_side")],
 }
@@ -64,6 +67,8 @@ SCHOOL_PUBLIC = {"_id": 0, "card_password": 0}
 class LoginIn(BaseModel):
     username: str
     password: str
+    force: bool = False   # إغلاق الجلسة الأخرى والدخول هنا
+    agent: Optional[str] = None
 
 
 class ChangePwIn(BaseModel):
@@ -95,7 +100,30 @@ async def login(body: LoginIn):
     if not user.get("active", True):
         raise HTTPException(403, "هذا الحساب معطّل مؤقتاً، تواصل مع الإدارة")
     await db.login_attempts.delete_one({"username": uname})
-    return {"token": make_token(user), "user": public_user(user)}
+    sid = None
+    if user["role"] in SINGLE_SESSION_ROLES:
+        if await active_session(user["id"]) and not body.force:
+            # كلمة المرور صحيحة، لكن الحساب متصل الآن من جهاز آخر
+            raise HTTPException(409, "هذا الحساب متصل الآن من جهاز آخر. أغلقه هناك، أو اضغط «أغلق الجلسة الأخرى وادخل هنا»")
+        sid = await open_session(user, body.agent or "")
+    return {"token": make_token(user, sid), "user": public_user(user)}
+
+
+@api.post("/auth/logout")
+async def logout(authorization: str = Header(None)):
+    token = authorization[7:] if authorization and authorization.startswith("Bearer ") else None
+    try:
+        payload = jwt.decode(token or "", JWT_SECRET, algorithms=["HS256"])
+    except jwt.PyJWTError:
+        return {"ok": True}
+    if payload.get("sid"):
+        await db.sessions.update_one({"sid": payload["sid"]}, {"$set": {"active": False, "ended_at": now_iso(), "ended_reason": "تسجيل خروج"}})
+    return {"ok": True}
+
+
+@api.post("/auth/ping")
+async def ping(user: dict = Depends(current_user)):
+    return {"ok": True}
 
 
 @api.get("/auth/me")
@@ -143,6 +171,8 @@ async def get_file(path: str, auth: Optional[str] = Query(None)):
         raise HTTPException(404, "الملف غير موجود")
     if not record["public"]:
         user = await user_from_token(auth)
+        if user and user.get("_revoked"):
+            user = None
         allowed = user and (user["role"] in STAFF_ROLES or (record.get("owner_school_id") and user.get("school_id") == record["owner_school_id"]))
         if user and not allowed and user["role"] == "school":
             allowed = bool(await db.schools.find_one({"id": user["school_id"], "students.photo": path}, {"_id": 0, "id": 1}))
@@ -279,6 +309,7 @@ async def delete_account(uid: str, me_: dict = Depends(super_dep)):
 class Student(BaseModel):
     name: str = ""
     photo: Optional[str] = None
+    gender: Optional[str] = None   # "m" طالب، "f" طالبة (للشهادات). تحدده الإدارة
 
 
 class SchoolIn(BaseModel):
@@ -288,6 +319,7 @@ class SchoolIn(BaseModel):
     students: List[Student] = Field(default_factory=lambda: [Student(), Student()])
     supervisor_name: str = ""
     supervisor_phone: str = ""
+    supervisor_gender: Optional[str] = None   # "m" معلم، "f" معلمة
     username: str
     password: Optional[str] = None
 
@@ -309,7 +341,8 @@ async def create_school(body: SchoolIn, _: dict = Depends(admin_dep)):
     sid = new_id()
     school = {"id": sid, "name": body.name.strip(), "governorate": body.governorate, "logo": body.logo,
               "students": [s.model_dump() for s in body.students[:2]], "supervisor_name": body.supervisor_name,
-              "supervisor_phone": body.supervisor_phone, "username": username, "card_password": pw, "created_at": now_iso()}
+              "supervisor_phone": body.supervisor_phone, "supervisor_gender": body.supervisor_gender or "m",
+              "username": username, "card_password": pw, "created_at": now_iso()}
     await db.schools.insert_one(dict(school))
     await db.users.insert_one({"id": new_id(), "username": username, "full_name": school["name"], "role": "school", "school_id": sid,
                                "password_hash": hash_pw(pw), "active": True, "must_change_password": False, "created_at": now_iso()})
@@ -325,7 +358,8 @@ async def update_school(sid: str, body: SchoolIn, _: dict = Depends(admin_dep)):
     username = clean_username(body.username)
     await ensure_username_free(username, user["id"] if user else None)
     upd = {"name": body.name.strip(), "governorate": body.governorate, "logo": body.logo, "students": [s.model_dump() for s in body.students[:2]],
-           "supervisor_name": body.supervisor_name, "supervisor_phone": body.supervisor_phone, "username": username}
+           "supervisor_name": body.supervisor_name, "supervisor_phone": body.supervisor_phone, "username": username,
+           "supervisor_gender": body.supervisor_gender or school.get("supervisor_gender") or "m"}
     user_upd = {"username": username, "full_name": upd["name"]}
     if body.password:
         upd["card_password"] = body.password
@@ -394,7 +428,10 @@ async def my_school(user: dict = Depends(school_dep)):
 @api.put("/me/school")
 async def update_my_school(body: SchoolSelfIn, user: dict = Depends(school_dep)):
     school = await db.schools.find_one({"id": user["school_id"]}, NO_ID)
-    new = {"students": [s.model_dump() for s in body.students[:2]], "supervisor_name": body.supervisor_name, "supervisor_phone": body.supervisor_phone}
+    # الجنس تحدده الإدارة: يبقى كما هو عند تعديل المدرسة بياناتها
+    old = school.get("students") or []
+    studs = [{**s.model_dump(), "gender": (old[i].get("gender") if i < len(old) else None)} for i, s in enumerate(body.students[:2])]
+    new = {"students": studs, "supervisor_name": body.supervisor_name, "supervisor_phone": body.supervisor_phone}
     changes = {k: {"old": school.get(k), "new": v} for k, v in new.items() if school.get(k) != v}
     if changes:
         await db.schools.update_one({"id": user["school_id"]}, {"$set": new})

@@ -6,7 +6,7 @@ const G = "linear-gradient(135deg, #0B5E45, #16A37A)";
 function Mcq({ q, value, onChange, disabled, other, mineLabel }) {
   const revealed = q.answer != null;
   return (
-    <div className="grid grid-cols-2 gap-3.5">
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 lg:gap-3.5">
       {(q.options || []).map((o, i) => {
         const mine = value === i;
         const correct = revealed && q.answer === i;
@@ -15,9 +15,9 @@ function Mcq({ q, value, onChange, disabled, other, mineLabel }) {
         const tag = revealed ? (correct ? "الإجابة الصحيحة" : other === i ? "اختيار الفريق الآخر" : mine ? myTag : "") : mine ? myTag : "";
         return (
           <button key={i} type="button" disabled={disabled} onClick={() => onChange?.(i)} data-testid={`mcq-option-${i}`}
-            className="flex items-center gap-3.5 px-4 py-3.5 rounded-[20px] min-h-[76px] text-[21px] font-semibold text-right cursor-pointer disabled:cursor-default transition-transform hover:-translate-y-0.5"
+            className="flex items-center gap-3 lg:gap-3.5 px-3 lg:px-4 py-3 lg:py-3.5 rounded-[18px] lg:rounded-[20px] min-h-[60px] lg:min-h-[76px] text-lg lg:text-[21px] font-semibold text-right cursor-pointer disabled:cursor-default transition-transform hover:-translate-y-0.5"
             style={{ background: hl ? "#F2FAF6" : "#fff", border: hl ? "2px solid #16A37A" : "1.5px solid #E6EBE8", boxShadow: correct ? "0 0 0 6px rgba(240,207,122,0.45), 0 16px 34px rgba(11,94,69,0.18)" : hl ? "0 12px 28px rgba(11,94,69,0.15)" : "0 6px 16px rgba(16,40,30,0.04)" }}>
-            <span className="w-[46px] h-[46px] rounded-[14px] grid place-items-center font-extrabold shrink-0" style={hl ? { background: G, color: "#fff" } : { background: "#F1F4F2", color: "#2B332F" }}>{LETTERS[i]}</span>
+            <span className="w-10 h-10 lg:w-[46px] lg:h-[46px] rounded-[12px] lg:rounded-[14px] grid place-items-center font-extrabold shrink-0" style={hl ? { background: G, color: "#fff" } : { background: "#F1F4F2", color: "#2B332F" }}>{LETTERS[i]}</span>
             <RichText text={o} className="flex-1" />
             {tag && <span className="text-[13px] font-bold px-2.5 py-0.5 rounded-full" style={{ background: tag === "اختيار الفريق الآخر" ? "#F1F4F2" : "#0B5E45", color: tag === "اختيار الفريق الآخر" ? "#2B332F" : "#fff" }}>{tag}</span>}
           </button>
@@ -56,9 +56,9 @@ function Match({ q, value, onChange, disabled }) {
   return (
     <div className="flex flex-col gap-2.5">
       {(q.lefts || []).map((l, i) => (
-        <div key={i} className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+        <div key={i} className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] items-center gap-1.5 sm:gap-3">
           <div className="bg-[#F2FAF6] rounded-2xl px-4 py-3 text-lg font-semibold"><span className="font-extrabold text-[#0B5E45] ml-2">{i + 1}</span><RichText text={l} /></div>
-          <span className="text-[#C9962E] font-bold">←</span>
+          <span className="hidden sm:inline text-[#C9962E] font-bold">←</span>
           <select className="field text-lg" disabled={disabled} value={v[i] ?? ""} onChange={(e) => onChange({ ...v, [i]: e.target.value })} data-testid={`match-select-${i}`}>
             <option value="">اختر…</option>
             {(q.rights || []).map((r) => <option key={r} value={r}>{r}</option>)}

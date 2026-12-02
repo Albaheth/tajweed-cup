@@ -7,7 +7,7 @@ from datetime import datetime, timezone, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
 
-from core import db, now_iso, require, user_from_token, get_settings, clean, STAFF_ROLES, NO_ID, SCHOOL_BRIEF
+from core import db, now_iso, require, user_from_token, session_ok, get_settings, clean, STAFF_ROLES, NO_ID, SCHOOL_BRIEF
 from qparser import normalize_ar
 from questions import record_usage, mix_for, ordered
 
@@ -303,7 +303,10 @@ async def snapshot(room: Room, role: str, pres: list | None = None) -> dict:
     ans = await answers_for(room.mid, q["id"]) if q else {}
     qs = {x["id"]: x for x in await db.questions.find({"id": {"$in": live["order"]}}, {"_id": 0, "id": 1, "type": 1, "text": 1, "points": 1, "time": 1}).to_list(200)}
     queue = [{**qs.get(i, {"id": i, "type": "essay", "text": "سؤال محذوف"}), **(live["edits"].get(i) or {}), "tiebreak": i in live["tiebreak"],
-              "mode": qmode(live, i), "owner": planned_owner(live, n), "done": q_done(live, i)} for n, i in enumerate(live["order"])]
+              "mode": qmode(live, i), "owner": planned_owner(live, n), "done": q_done(live, i),
+              "max": float(((live["edits"].get(i) or {}).get("points")) or (qs.get(i) or {}).get("points") or 1),
+              "res": {s: {k: (live["results"].get(i) or {})[s].get(k) for k in ("verdict", "points", "by_name", "edited")}
+                      for s in ("a", "b") if (live["results"].get(i) or {}).get(s)}} for n, i in enumerate(live["order"])]
     res = live["results"].get(q["id"], {}) if q else {}
     notice = live.get("notice")
     out = {
@@ -556,6 +559,32 @@ async def judge_action(room: Room, user: dict, msg: dict) -> bool:
             live["locked"] = True
         if points:
             live["celebrate"] = {"side": side, "points": points, "name": side_name(room, side), "at": ms()}
+    elif t == "regrade":
+        # تعديل درجة سؤال اعتُمد سابقاً (خطأ في الاعتماد): تُحفظ الدرجة السابقة في السجل، وتنعكس على المجموع فوراً
+        side, qid = msg.get("side"), msg.get("qid")
+        if live["phase"] != "running":
+            raise ValueError("يُعدَّل الاعتماد أثناء المباراة فقط، قبل إنهائها")
+        res = live["results"].get(qid) or {}
+        if side not in ("a", "b") or qid not in live["order"][: live["idx"] + 1] or not res.get(side):
+            raise ValueError("لا يوجد اعتماد لهذه المدرسة في هذا السؤال")
+        q = {**(await db.questions.find_one({"id": qid}, {"_id": 0, "points": 1}) or {}), **(live["edits"].get(qid) or {})}
+        pts = float(q.get("points") or 1)
+        try:
+            points = round(float(msg.get("points")) * 2) / 2
+        except (TypeError, ValueError):
+            raise ValueError("درجة غير صالحة")
+        if not 0 <= points <= pts:
+            raise ValueError(f"الدرجة بين 0 و{pts:g}")
+        old = res[side]
+        if old["points"] == points:
+            return False
+        verdict = "correct" if points == pts else "wrong" if points == 0 else "half" if points == pts / 2 else "partial"
+        history = (old.get("history") or []) + [{k: old.get(k) for k in ("verdict", "points", "by_name", "at")}]
+        res[side] = {"verdict": verdict, "points": points, "by": user["id"], "by_name": user["full_name"], "at": now_iso(),
+                     "edited": True, "history": history, "reason": (msg.get("reason") or "").strip()[:200]}
+        n = live["order"].index(qid) + 1
+        notify(live, f"عدّلت اللجنة درجة {side_name(room, side)} في السؤال {n}: من {old['points']:g} إلى {points:g}", "info",
+               to=("a", "b", "display", "judge"))
     elif t == "mute":
         side = msg.get("side")
         if side not in ("a", "b"):
@@ -733,6 +762,11 @@ async def ws_loop(ws: WebSocket, room: Room, sock: dict, user: dict | None):
         while True:
             msg = await ws.receive_json()
             if msg.get("t") == "ping":
+                if user and user.get("_sid") and not await session_ok(user["_sid"]):
+                    # دخل الحساب من جهاز آخر: يخرج هذا الجهاز من الغرفة
+                    await send(sock, {"t": "denied", "text": "سُجّل الدخول إلى حسابكم من جهاز آخر، فخرجتم من هذا الجهاز"})
+                    await ws.close(4401)
+                    break
                 extra = {}
                 if msg.get("rtt") is not None:
                     extra["rtt"] = int(msg["rtt"])
@@ -779,6 +813,10 @@ async def match_ws(ws: WebSocket, mid: str, token: str = "", key: str = ""):
         side, name = "display", "شاشة العرض"
     else:
         user = await user_from_token(token)
+        if user and user.get("_revoked"):
+            await ws.send_json({"t": "denied", "text": "سُجّل الدخول إلى حسابكم من جهاز آخر، فخرجتم من هذا الجهاز"})
+            await ws.close(4401)
+            return
         side = await role_in(user, room.m) if user and not user.get("must_change_password") else None
         if not side:
             await ws.send_json({"t": "denied", "text": "لا تملك صلاحية دخول هذه الغرفة"})

@@ -67,9 +67,45 @@ def gen_password(n: int = 8) -> str:
     return "".join(secrets.choice(alphabet) for _ in range(n))
 
 
-def make_token(user: dict) -> str:
+def make_token(user: dict, sid: str | None = None) -> str:
     payload = {"sub": user["id"], "role": user["role"], "exp": datetime.now(timezone.utc) + timedelta(days=7)}
+    if sid:
+        payload["sid"] = sid
     return jwt.encode(payload, JWT_SECRET, algorithm="HS256")
+
+
+# ---------- جلسة واحدة لحساب المدرسة (قرار 2 ديسمبر 2026) ----------
+# حساب المدرسة يعمل من جهاز واحد في الوقت نفسه. الجلسة «نشطة» إذا وصل منها طلب خلال 3 دقائق.
+SINGLE_SESSION_ROLES = ("school",)
+SESSION_IDLE = 180  # ثانية
+REVOKED_MSG = "سُجّل الدخول إلى حسابكم من جهاز آخر، فخرجتم من هذا الجهاز"
+
+
+def _now_ts() -> float:
+    return datetime.now(timezone.utc).timestamp()
+
+
+async def active_session(user_id: str) -> dict | None:
+    return await db.sessions.find_one({"user_id": user_id, "active": True, "seen": {"$gt": _now_ts() - SESSION_IDLE}}, NO_ID)
+
+
+async def open_session(user: dict, agent: str = "") -> str:
+    """يُنهي أي جلسة سابقة لهذا الحساب ويفتح جلسة جديدة."""
+    await db.sessions.update_many({"user_id": user["id"], "active": True}, {"$set": {"active": False, "ended_at": now_iso(), "ended_reason": "دخول من جهاز آخر"}})
+    sid = secrets.token_hex(12)
+    await db.sessions.insert_one({"sid": sid, "user_id": user["id"], "active": True, "created_at": now_iso(), "seen": _now_ts(), "agent": agent[:200]})
+    return sid
+
+
+async def session_ok(sid: str | None, touch: bool = True) -> bool:
+    if not sid:
+        return False
+    s = await db.sessions.find_one({"sid": sid}, NO_ID)
+    if not s or not s.get("active"):
+        return False
+    if touch and _now_ts() - s.get("seen", 0) > 30:
+        await db.sessions.update_one({"sid": sid}, {"$set": {"seen": _now_ts()}})
+    return True
 
 
 def public_user(u: dict) -> dict:
@@ -86,12 +122,18 @@ async def user_from_token(token: str | None) -> dict | None:
     user = await db.users.find_one({"id": payload["sub"]}, NO_ID)
     if not user or not user.get("active", True):
         return None
+    if user["role"] in SINGLE_SESSION_ROLES:
+        if not await session_ok(payload.get("sid")):
+            return {"_revoked": True}
+        user["_sid"] = payload["sid"]
     return user
 
 
 async def current_user(request: Request, authorization: str = Header(None)) -> dict:
     token = authorization[7:] if authorization and authorization.startswith("Bearer ") else None
     user = await user_from_token(token)
+    if user and user.get("_revoked"):
+        raise HTTPException(401, REVOKED_MSG)
     if not user:
         raise HTTPException(401, "انتهت الجلسة، يرجى تسجيل الدخول")
     if user.get("must_change_password") and request.url.path not in ("/api/auth/me", "/api/auth/change-password"):

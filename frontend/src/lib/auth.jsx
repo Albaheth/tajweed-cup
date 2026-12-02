@@ -17,14 +17,22 @@ export function AuthProvider({ children }) {
     api.get("/auth/me").then((r) => setUser(r.data)).catch(() => setToken(null)).finally(() => setLoading(false));
   }, []);
 
-  const login = async (username, password) => {
-    const { data } = await api.post("/auth/login", { username, password });
+  // حساب المدرسة يعمل من جهاز واحد: نبض كل دقيقة يبقي الجلسة نشطة، ويكشف إن دخل الحساب من جهاز آخر
+  useEffect(() => {
+    if (user?.role !== "school") return undefined;
+    const t = setInterval(() => api.post("/auth/ping").catch(() => {}), 60000);
+    return () => clearInterval(t);
+  }, [user?.role]);
+
+  const login = async (username, password, force = false) => {
+    const { data } = await api.post("/auth/login", { username, password, force, agent: navigator.userAgent });
     qc.clear();
     setToken(data.token);
     setUser(data.user);
     return data.user;
   };
   const logout = () => {
+    if (getToken()) api.post("/auth/logout").catch(() => {});
     setToken(null);
     qc.clear();
     setUser(null);

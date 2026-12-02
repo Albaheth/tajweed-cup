@@ -27,21 +27,21 @@ export function TopBar({ st, you, extra }) {
   const cel = st.celebrate;
   const box = (gold) => ({ width: 46, height: 46, borderRadius: 14, display: "grid", placeItems: "center", fontSize: 26, fontWeight: 800, background: gold ? GOLD : "rgba(255,255,255,0.14)", color: gold ? "#101412" : "#fff" });
   return (
-    <div className="relative mx-6 mt-[18px] h-[76px] bg-white/90 rounded-3xl shadow-[0_10px_30px_rgba(16,40,30,0.07)] flex items-center justify-between px-5">
-      <div className="flex items-center gap-2">
+    <div className="relative mx-3 lg:mx-6 mt-3 lg:mt-[18px] lg:h-[76px] bg-white/90 rounded-3xl shadow-[0_10px_30px_rgba(16,40,30,0.07)] flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 px-3 py-2.5 lg:py-0 lg:px-5">
+      <div className="hidden lg:flex items-center gap-2">
         <LogoTiles size={44} radius={14} showLabel={false} />
         <div className="mr-2"><div className="text-xl font-extrabold leading-tight">دوري التجويد نحو الإتقان السديد</div><div className="text-[13px] text-[#5B6660]">الجولة {st.match.round} · مباراة مباشرة</div></div>
       </div>
-      <div className="flex items-center gap-4 text-white rounded-[18px] py-2 pr-5 pl-2.5" style={{ background: "linear-gradient(135deg, #08402F, #0B5E45 50%, #16A37A)" }} data-testid="score-pill">
-        <span className="font-bold text-[17px]">{shortName(a?.name)}</span>
+      <div className="w-full lg:w-auto flex items-center justify-between lg:justify-start gap-2 lg:gap-4 text-white rounded-[18px] py-2 pr-3 pl-2 lg:pr-5 lg:pl-2.5" style={{ background: "linear-gradient(135deg, #08402F, #0B5E45 50%, #16A37A)" }} data-testid="score-pill">
+        <span className="font-bold text-sm lg:text-[17px] truncate">{shortName(a?.name)}</span>
         <span style={box(cel?.side === "a")} data-testid="score-a">{st.score.a}</span>
-        <span className="text-[13px] text-[#CDEBDD]">السؤال {Math.max(0, st.idx + 1)} / {st.total}</span>
+        <span className="text-[11px] lg:text-[13px] text-[#CDEBDD] whitespace-nowrap">السؤال {Math.max(0, st.idx + 1)} / {st.total}</span>
         <span style={box(cel?.side === "b")} data-testid="score-b">{st.score.b}</span>
-        <span className="font-bold text-[17px]">{shortName(b?.name)}</span>
+        <span className="font-bold text-sm lg:text-[17px] truncate">{shortName(b?.name)}</span>
       </div>
-      <div className="flex items-center gap-2.5">
+      <div className="flex flex-wrap items-center gap-2 lg:gap-2.5">
         {extra}
-        {you && <span className="text-sm text-[#5B6660]">أنتم: <b className="text-[#101412]">{you}</b></span>}
+        {you && <span className="hidden lg:inline text-sm text-[#5B6660]">أنتم: <b className="text-[#101412]">{you}</b></span>}
         <span className="flex items-center gap-2 bg-[#FDECEC] text-[#B42318] rounded-full px-3.5 py-1.5 text-[13px] font-bold"><span className="w-2 h-2 rounded-full bg-[#E5484D] animate-pulse" />مباشر</span>
       </div>
     </div>

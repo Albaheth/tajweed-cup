@@ -129,7 +129,7 @@ export const MODE_LABEL = { turn: "بالدور", buzz: "الأسبق بالضغ
 export const sideOf = (id = "") => (id === "school-a" || id.startsWith("school-a-") ? "a" : id === "school-b" || id.startsWith("school-b-") ? "b" : id.startsWith("judge-") ? "judge" : null);
 
 export const STATUS_LABEL = { waiting: "بانتظار الإجابة", typing: "يكتب الآن…", submitted: "أُرسلت الإجابة", locked: "أُغلقت الإجابات" };
-export const VERDICT_LABEL = { correct: "صحيحة", half: "نصف الدرجة", wrong: "خاطئة" };
+export const VERDICT_LABEL = { correct: "صحيحة", half: "نصف الدرجة", wrong: "خاطئة", partial: "درجة جزئية" };
 
 export function useLocalDraft(mid, qid) {
   const key = `tj_draft_${mid}_${qid}`;

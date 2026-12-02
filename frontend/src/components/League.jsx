@@ -35,11 +35,11 @@ export const RoundsTabs = ({ rounds = [], defaultRound }) => {
   return (
     <section>
       <div className="flex justify-between items-center mb-5">
-        <h2 className="text-[40px] font-extrabold m-0 leading-tight">الجولات</h2>
-        <div className="flex gap-1.5 bg-white p-1.5 rounded-full shadow-[0_8px_24px_rgba(16,40,30,0.06)]">
+        <h2 className="text-[28px] lg:text-[40px] font-extrabold m-0 leading-tight">الجولات</h2>
+        <div className="flex gap-1.5 bg-white p-1.5 rounded-full shadow-[0_8px_24px_rgba(16,40,30,0.06)] overflow-x-auto max-w-[62vw] lg:max-w-none" style={{ scrollbarWidth: "none" }}>
           {rounds.map((r) => (
             <button key={r.round} type="button" onClick={() => setActive(r.round)} data-testid={`round-tab-${r.round}`}
-              className="text-sm rounded-full px-4 py-2 border-0 cursor-pointer transition-colors"
+              className="shrink-0 whitespace-nowrap text-sm rounded-full px-3 lg:px-4 py-2 border-0 cursor-pointer transition-colors"
               style={r.round === active ? { background: GRADS[0], color: "#fff", fontWeight: 700 } : { background: "transparent", color: "#2B332F" }}>
               الجولة {r.round}
             </button>
@@ -47,7 +47,7 @@ export const RoundsTabs = ({ rounds = [], defaultRound }) => {
         </div>
       </div>
       <AnimatePresence mode="wait">
-        <motion.div key={active} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="grid grid-cols-4 gap-[18px]">
+        <motion.div key={active} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 lg:gap-[18px]">
           {current?.matches.map((m) => <MatchScore key={m.id} m={m} />)}
         </motion.div>
       </AnimatePresence>

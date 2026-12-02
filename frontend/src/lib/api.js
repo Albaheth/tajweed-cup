@@ -17,7 +17,10 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (r) => r,
   (e) => {
-    if (e.response?.status === 401 && getToken() && !e.config.url.includes("/auth/")) {
+    if (e.response?.status === 401 && getToken() && !e.config.url.includes("/auth/login")) {
+      // سبب الخروج (مثل الدخول من جهاز آخر) يظهر في صفحة الدخول
+      const d = e.response?.data?.detail;
+      if (typeof d === "string") sessionStorage.setItem("tj_kicked", d);
       setToken(null);
       window.location.href = "/login";
     }

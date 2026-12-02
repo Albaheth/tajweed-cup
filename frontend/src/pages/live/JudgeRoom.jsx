@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { shortName, fmtDateTime } from "@/lib/fmt";
 import { useMatchSocket } from "@/lib/live";
-import { LiveVideo, VideoTile, MeetPanel, VideoStatus, isMeet } from "@/components/live/LiveVideo";
+import { LiveVideo, VideoTile, VideoPopup, MeetPanel, VideoStatus, isMeet } from "@/components/live/LiveVideo";
 import { QualityChip, ConnBadge, ReconnectButton, DrawOverlay, G, GOLD } from "@/components/live/LiveBits";
 import { Icon } from "@/components/Icon";
 import { Modal } from "@/components/Modal";
@@ -103,20 +103,27 @@ function VideoSwitch({ st, send }) {
 }
 
 function Running({ st, send }) {
+  const [zoom, setZoom] = useState({ a: false, b: false });
+  const toggle = (side) => setZoom((z) => ({ ...z, [side]: !z[side] }));
+  const nm = (side) => st.match[`school_${side}`]?.name;
   return (
     <div className="flex gap-5 items-start">
-      <aside className="w-[280px] flex flex-col gap-4 shrink-0"><Queue st={st} /><TiebreakCard st={st} send={send} /></aside>
+      <aside className="w-[280px] flex flex-col gap-4 shrink-0"><Queue st={st} send={send} /><TiebreakCard st={st} send={send} /></aside>
       <section className="flex-1 min-w-0 flex flex-col gap-[18px]"><CurrentCard st={st} send={send} /><NextPreview st={st} send={send} /></section>
       <section className="w-[400px] flex flex-col gap-4 shrink-0">
         <VideoSwitch st={st} send={send} />
         {!isMeet(st) && st.lk && <div className="flex justify-end"><VideoStatus /></div>}
         {isMeet(st) ? <MeetPanel video={st.video} className="h-[240px]" testId="judge-meet-panel" note="كتم الفرق من لوحة التحكيم لا يعمل في ميت؛ استخدم أدوات ميت نفسها عند الحاجة." /> : (
         <div className="grid grid-cols-3 gap-2 h-[96px]">
-          <div className="rounded-2xl p-[3px]" style={{ background: G }}><VideoTile match={(id, s) => s === "a"} small pair={false} offline={!st.online.a} testId="judge-video-a" /></div>
+          <div className="rounded-2xl p-[3px]" style={{ background: G }}><VideoTile match={(id, s) => s === "a"} small pair={false} offline={!st.online.a} testId="judge-video-a" onZoom={() => toggle("a")} zoomLabel={`تكبير فيديو ${nm("a")}`} /></div>
           <div className="rounded-2xl p-[3px]" style={{ background: GOLD }}><VideoTile match={(id) => id.startsWith("judge-")} small pair={false} testId="judge-video-self" /></div>
-          <div className="rounded-2xl p-[3px]" style={{ background: GOLD }}><VideoTile match={(id, s) => s === "b"} small pair={false} offline={!st.online.b} testId="judge-video-b" /></div>
+          <div className="rounded-2xl p-[3px]" style={{ background: GOLD }}><VideoTile match={(id, s) => s === "b"} small pair={false} offline={!st.online.b} testId="judge-video-b" onZoom={() => toggle("b")} zoomLabel={`تكبير فيديو ${nm("b")}`} /></div>
         </div>
         )}
+        {!isMeet(st) && ["a", "b"].map((side, i) => zoom[side] && (
+          <VideoPopup key={side} index={i} title={nm(side)} match={(id, s) => s === side} onClose={() => toggle(side)} testId={`zoom-${side}`} />
+        ))}
+        {!isMeet(st) && st.lk && <div className="text-xs text-[#5B6660] -mt-2">انقر فيديو أي مدرسة لتكبيره في نافذة تُسحب حيث تشاء، بالإطار كاملاً دون قص.</div>}
         <div className="font-bold text-[17px]">إجابات الفرق · مباشرة</div>
         <TeamAnswer st={st} side="a" send={send} />
         <TeamAnswer st={st} side="b" send={send} />
